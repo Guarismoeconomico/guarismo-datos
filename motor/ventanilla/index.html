@@ -62,6 +62,10 @@
   .soltar.encima { border-color: var(--verde); background: var(--verde-claro); }
   footer { max-width: 820px; margin: 0 auto; padding: 0 18px 40px; color: var(--gris); font-size: .88rem; }
   a { color: var(--verde); }
+  .buscar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .buscar label { flex-basis: 100%; color: var(--gris); }
+  .buscar input { flex: 1 1 22em; font: .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px 10px; border: 1px solid var(--linea); border-radius: 6px; }
+  .buscar button { font: inherit; font-weight: 600; color: #fff; background: var(--verde); border: 0; border-radius: 6px; padding: 8px 16px; cursor: pointer; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -96,6 +100,16 @@
       <summary>Detalle técnico</summary>
       <div id="tecnico" class="tecnico"></div>
     </details>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Buscar una hoja por su huella</h2>
+    <form id="buscar" class="buscar">
+      <label for="huella">La huella está impresa en la hoja, debajo de «Huella de la hoja (sha256)». Se puede escribir con los espacios.</label>
+      <input id="huella" name="huella" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="c2e4eeee d748dfef …">
+      <button type="submit">Buscar</button>
+    </form>
+    <p id="huella-error" class="nota" hidden>Eso no parece una huella: son 64 caracteres, con números del 0 al 9 y letras de la a a la f.</p>
   </section>
 
   <section class="tarjeta">
@@ -218,21 +232,40 @@ async function comprobar(paquete, sha) {
 
 // El QR de la hoja trae su huella: /verificar/#<sha256>. El paquete se busca
 // solo, al lado de esta pagina; quien recibe la hoja no tiene que hacer nada.
-const sha = (location.hash.match(/[0-9a-f]{64}/i) || [null])[0];
-async function inicio() {
+// Auditoria 6: la huella tambien se puede escribir a mano (la hoja impresa
+// dice "Sin el QR, se puede entrar a guarismo.com.ar/verificar y escribir la
+// huella"). Se acepta como se imprime: en bloques de 8 con espacios, con
+// mayusculas, o pegada en la direccion con %20.
+function huellaDe(texto) {
+  let t = String(texto || "").replace(/^#/, "");
+  try { t = decodeURIComponent(t); } catch { /* se usa tal cual */ }
+  t = t.replace(/[\s\u00a0\u200b-]/g, "");
+  return /^[0-9a-f]{64}$/i.test(t) ? t.toLowerCase() : null;
+}
+async function inicio(sha) {
   if (!sha) {
     estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
     return;
   }
   try {
-    const r = await fetch(`paquetes/${sha.toLowerCase()}.json`, { cache: "no-store" });
+    const r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     await comprobar(await r.json(), sha);
   } catch (e) {
     estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
-      "La huella del QR es " + sha + ". Si se tiene el paquete de prueba, se puede comprobar más abajo.");
+      "La huella buscada es " + sha + ". Si se tiene el paquete de prueba, se puede comprobar más abajo.");
   }
 }
+
+$("buscar").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const s = huellaDe($("huella").value);
+  $("huella-error").hidden = Boolean(s);
+  if (!s) return;
+  if (huellaDe(location.hash) === s) inicio(s);
+  else location.hash = s; // dispara hashchange, y la direccion queda para compartir
+});
+window.addEventListener("hashchange", () => inicio(huellaDe(location.hash)));
 
 const zona = $("soltar");
 $("elegir").addEventListener("click", (e) => { e.preventDefault(); $("archivo").click(); });
@@ -257,7 +290,7 @@ zona.addEventListener("drop", async (e) => {
   try { await comprobar(await leerArchivo(f), null); }
   catch (err) { estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
 });
-inicio();
+inicio(huellaDe(location.hash));
 </script>
 </body>
 </html>
