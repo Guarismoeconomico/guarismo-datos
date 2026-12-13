@@ -1,14 +1,19 @@
 name: Guarismo motor hoja (manual, solo lectura)
 
-# PIEZAS 4 Y 5 DEL MOTOR: la hoja canonica (21.9-A) y su paquete de prueba,
-# comprobado por la ventanilla (23.19-A). MANUAL, sin reloj.
+# PIEZAS 4, 5 Y 6 DEL MOTOR: la hoja canonica (21.9-A), su paquete de prueba
+# comprobado por la ventanilla (23.19-A) y la hoja impresa con su QR.
+# MANUAL, sin reloj.
 #
 # Corre el as-of (motor/asof.py, piezas 2 y 3), arma la hoja canonica
 # (motor/hoja.py), arma el paquete de prueba (motor/paquete.py: el archivo
 # capturado, los anclajes, la cadena y el sello con su .ots) y lo comprueba
 # con la ventanilla (motor/ventanilla/cli.mjs, el MISMO codigo que la pagina),
 # consultando el repo publico y dos exploradores de Bitcoin como lo haria un
-# navegador. Adjunta asof.json, hoja.json, hoja.json.sha256 y paquete.json.
+# navegador. Si la ventanilla no la comprueba, no sale la hoja impresa
+# (motor/impresa.py: HTML para imprimir en A4, con el QR y el paquete
+# adentro), en los dos estilos hasta que Ale elija (archivo y tabla).
+# Adjunta asof.json, hoja.json, hoja.json.sha256, paquete.json,
+# hoja-archivo.html y hoja-tabla.html.
 #
 # SOLO LECTURA: lleva solo las credenciales R2_* que el as-of ya usa para
 # leer. NO lleva SUPABASE_*. No escribe en R2, ni en Supabase, ni en el repo.
@@ -26,6 +31,14 @@ name: Guarismo motor hoja (manual, solo lectura)
 #     boveda". "✗ no sale paquete": algo no cierra. No se entrega nada.
 #   · La ventanilla: "VEREDICTO: COMPROBADA" (o PENDIENTE si el sello de esa
 #     noche todavia espera Bitcoin). NO_COMPROBADA pone la corrida en rojo.
+#   · La hoja impresa: "con control contra el asof.json · con paquete
+#     embebido" y el sha256 de la pagina. Dos corridas con la misma hoja Y EL
+#     MISMO PAQUETE dan la misma pagina, byte por byte. El paquete lleva el
+#     .ots del sello, que se completa horas despues: la misma hoja impresa
+#     otro dia da otra pagina (la hoja y su sha256 no cambian).
+#   · "¿El QR lleva a algun lado?": aviso amarillo si guarismo.com.ar/verificar
+#     o el paquete de esta hoja no responden. Con ese aviso, la hoja impresa
+#     NO se entrega: su QR todavia no lleva a la prueba.
 #
 # OJO, REPO PUBLICO: el log y los adjuntos de esta corrida los puede ver
 # cualquiera. Sirve para la demo y para el laboratorio; NO para la hoja de un
@@ -102,6 +115,25 @@ jobs:
           node --version
           node motor/ventanilla/cli.mjs paquete.json "$(cut -d' ' -f1 hoja.json.sha256)"
 
+      - name: Hoja impresa (sin credenciales)
+        run: |
+          printf 'segno==1.6.6 --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7\n' > "$RUNNER_TEMP/segno.txt"
+          pip install --require-hashes -r "$RUNNER_TEMP/segno.txt"
+          # Dos estilos hasta que Ale elija uno (13-dic): misma hoja, mismos controles.
+          python motor/impresa.py --hoja=hoja.json --asof=asof.json --paquete=paquete.json --estilo=archivo --salida=hoja-archivo.html
+          python motor/impresa.py --hoja=hoja.json --asof=asof.json --paquete=paquete.json --estilo=tabla --salida=hoja-tabla.html
+
+      - name: ¿El QR de la hoja lleva a algun lado? (aviso, no frena; sin credenciales)
+        run: |
+          SHA="$(cut -d' ' -f1 hoja.json.sha256)"
+          for URL in "https://guarismo.com.ar/verificar/" "https://guarismo.com.ar/verificar/paquetes/${SHA}.json"; do
+            if curl -fsS -o /dev/null --max-time 20 "$URL"; then
+              echo "✓ responde: $URL"
+            else
+              echo "::warning::No responde $URL : el QR de esta hoja impresa todavia no lleva a su prueba. No entregar la impresa hasta que responda."
+            fi
+          done
+
       - name: Adjuntar la hoja a la corrida
         if: always()
         uses: actions/upload-artifact@v6
@@ -112,5 +144,7 @@ jobs:
             hoja.json
             hoja.json.sha256
             paquete.json
+            hoja-archivo.html
+            hoja-tabla.html
           retention-days: 30
           if-no-files-found: warn
