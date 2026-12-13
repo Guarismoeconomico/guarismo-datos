@@ -30,6 +30,9 @@
   .veredicto .icono { font-size: 2.2rem; line-height: 1; }
   .veredicto h1 { margin: 0 0 4px; font-size: 1.5rem; }
   .veredicto p { margin: 0; color: var(--gris); }
+  /* auditoria 9: en el celular, la huella larga no empuja el titulo fuera de la pantalla */
+  .veredicto .icono { flex: none; }
+  .veredicto > div { min-width: 0; overflow-wrap: anywhere; }
   .COMPROBADA { border-color: var(--verde); background: var(--verde-claro); }
   .COMPROBADA h1 { color: var(--verde); }
   .PENDIENTE, .INCOMPLETA, .PARCIAL { border-color: var(--ambar); background: var(--ambar-claro); }
@@ -105,7 +108,7 @@
   <section class="tarjeta">
     <h2>Buscar una hoja por su huella</h2>
     <form id="buscar" class="buscar">
-      <label for="huella">La huella está impresa en la hoja, debajo de «Huella de la hoja (sha256)». Se puede escribir con los espacios.</label>
+      <label for="huella">La huella está impresa en la hoja, junto a «Huella de la hoja (sha256)». Se puede escribir con los espacios.</label>
       <input id="huella" name="huella" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="c2e4eeee d748dfef …">
       <button type="submit">Buscar</button>
     </form>
@@ -131,8 +134,22 @@
   <p id="version" class="tecnico"></p>
 </footer>
 
+<script>
+  // Auditoria 9: si verificar.mjs no carga (navegador viejo, falla de red o
+  // archivo servido con otro tipo), se avisa en vez de quedar en
+  // "Preparando la comprobacion..." para siempre. Los modulos corren antes
+  // del evento load: si al llegar load no corrio, no va a correr.
+  addEventListener("load", function () {
+    if (window.ventanillaLista) return;
+    document.getElementById("veredicto").className = "tarjeta veredicto INCOMPLETA";
+    document.getElementById("icono").textContent = "⚠️";
+    document.getElementById("titulo").textContent = "La ventanilla no pudo arrancar en este navegador";
+    document.getElementById("bajada").textContent = "No se comprobó nada. Se puede volver a cargar la página o abrir esta misma dirección en un navegador actualizado.";
+  });
+</script>
 <script type="module">
 import { verificarPaquete, VERSION } from "./verificar.mjs";
+window.ventanillaLista = true;
 
 const $ = (id) => document.getElementById(id);
 $("version").textContent = VERSION;
@@ -233,7 +250,18 @@ function nuevaBusqueda() {
   return turno;
 }
 
+// Auditoria 9: lo que la comprobacion necesita del navegador (Safari desde
+// 16.4, Chrome desde 93, Firefox desde 113). Sin esto la falla salia como
+// "Hoja NO comprobada", y la culpa no es de la hoja sino del navegador.
+const NAVEGADOR_OK = typeof DecompressionStream === "function" && typeof Object.hasOwn === "function"
+  && Boolean(globalThis.crypto && globalThis.crypto.subtle);
+
 async function comprobar(paquete, sha, mio = nuevaBusqueda()) {
+  if (!NAVEGADOR_OK) {
+    if (mio === turno) estado("INCOMPLETA", "⚠️", "Este navegador no puede hacer la comprobación",
+      "Le faltan funciones que la comprobación necesita. La hoja no se juzgó: se puede abrir esta misma dirección en un navegador actualizado.");
+    return;
+  }
   estado("ESPERA", "⏳", "Comprobando…", "Se recalcula todo en esta compu. Puede tardar unos segundos.");
   try {
     const r = await verificarPaquete(paquete, { shaEsperado: sha });
@@ -262,18 +290,29 @@ async function inicio(sha) {
     estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
     return;
   }
-  try {
-    const r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" });
-    if (mio !== turno) return;
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const paquete = await r.json();
-    if (mio !== turno) return;
-    await comprobar(paquete, sha, mio);
-  } catch (e) {
-    if (mio !== turno) return;
+  // Auditoria 9: "no esta publicado" (404) no es lo mismo que "no se pudo
+  // consultar" (sin red, error del servidor, respuesta que no es JSON). La
+  // huella se muestra en bloques de 8, como en la hoja impresa.
+  const bloques = sha.match(/.{8}/g).join(" ");
+  let r = null, paquete = null;
+  try { r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" }); } catch { r = null; }
+  if (mio !== turno) return;
+  if (r && r.status === 404) {
     estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
-      "La huella buscada es " + sha + ". Si se tiene el paquete de prueba, se puede comprobar más abajo.");
+      "Esto no dice nada de la hoja, ni a favor ni en contra: su paquete de prueba no está publicado en esta ventanilla. " +
+      "El paquete viene con la hoja digital (botón «Guardar el paquete de prueba») y se puede comprobar más abajo. " +
+      "Huella buscada: " + bloques + ".");
+    return;
   }
+  if (r && r.ok) { try { paquete = await r.json(); } catch { paquete = null; } }
+  if (mio !== turno) return;
+  if (!paquete) {
+    estado("INCOMPLETA", "🔎", "No se pudo buscar la prueba de esta hoja",
+      "La consulta a guarismo.com.ar no respondió bien desde este navegador. Se puede volver a intentar más tarde, " +
+      "o comprobar el paquete de prueba más abajo. Huella buscada: " + bloques + ".");
+    return;
+  }
+  await comprobar(paquete, sha, mio);
 }
 
 $("buscar").addEventListener("submit", (e) => {
