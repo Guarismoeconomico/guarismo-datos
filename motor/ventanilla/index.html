@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Guarismo · Ventanilla de comprobación</title>
+<script>
+  // /verificar sin barra final: verificar.mjs y paquetes/ quedarian fuera de la carpeta.
+  if (!location.pathname.endsWith("/") && !location.pathname.endsWith(".html")) {
+    location.replace(location.pathname + "/" + location.search + location.hash);
+  }
+</script>
+<style>
+  :root {
+    --piedra: #f6f3ee; --papel: #ffffff; --tinta: #1d2420; --gris: #5d6661;
+    --linea: #e2ddd4; --verde: #1f4d3a; --verde-claro: #e6f0ea;
+    --ambar: #8a5a00; --ambar-claro: #fbf1dc; --rojo: #9b1c1c; --rojo-claro: #fbe7e7;
+    --azul-gris: #44515a; --gris-claro: #eef0f1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--piedra); color: var(--tinta);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--verde); color: #fff; padding: 18px 20px; }
+  header .marca { font-weight: 700; letter-spacing: .08em; }
+  header .sub { opacity: .85; font-size: .95rem; }
+  main { max-width: 820px; margin: 0 auto; padding: 24px 18px 48px; }
+  .tarjeta { background: var(--papel); border: 1px solid var(--linea); border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+  .veredicto { border-width: 2px; display: flex; gap: 16px; align-items: flex-start; }
+  .veredicto .icono { font-size: 2.2rem; line-height: 1; }
+  .veredicto h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  .veredicto p { margin: 0; color: var(--gris); }
+  .COMPROBADA { border-color: var(--verde); background: var(--verde-claro); }
+  .COMPROBADA h1 { color: var(--verde); }
+  .PENDIENTE, .INCOMPLETA, .PARCIAL { border-color: var(--ambar); background: var(--ambar-claro); }
+  .PENDIENTE h1, .INCOMPLETA h1, .PARCIAL h1 { color: var(--ambar); }
+  .NO_COMPROBADA { border-color: var(--rojo); background: var(--rojo-claro); }
+  .NO_COMPROBADA h1 { color: var(--rojo); }
+  .ESPERA { border-color: var(--linea); background: var(--gris-claro); }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; color: var(--azul-gris); text-transform: uppercase; letter-spacing: .05em; }
+  .pregunta { font-weight: 600; margin: 0 0 10px; }
+  .hecho { margin: 6px 0; }
+  .resultado { font-weight: 700; margin-top: 10px; }
+  .nota { color: var(--gris); font-size: .92rem; }
+  .origen { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--linea); font-size: .92rem; }
+  .origen p { margin: 2px 0; }
+  ul.controles { list-style: none; padding: 0; margin: 0; }
+  ul.controles li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--linea); }
+  ul.controles li:first-child { border-top: 0; }
+  h3.grupo { font-size: .95rem; margin: 16px 0 4px; color: var(--tinta); }
+  h3.grupo:first-child { margin-top: 0; }
+  .marca-ok, .marca-falla, .marca-pendiente, .marca-no_consultado, .marca-no_comprobable { font-weight: 700; min-width: 1.2em; }
+  .marca-ok { color: var(--verde); } .marca-falla { color: var(--rojo); }
+  .marca-pendiente, .marca-no_consultado, .marca-no_comprobable { color: var(--ambar); }
+  .marca-info { color: var(--gris); font-weight: 700; min-width: 1.2em; }
+  .rotulo { font-size: .8rem; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--azul-gris); }
+  code, .tecnico { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+  .tecnico { color: var(--gris); }
+  .soltar { border: 2px dashed var(--linea); border-radius: 10px; padding: 18px; text-align: center; color: var(--gris); }
+  .soltar.encima { border-color: var(--verde); background: var(--verde-claro); }
+  footer { max-width: 820px; margin: 0 auto; padding: 0 18px 40px; color: var(--gris); font-size: .88rem; }
+  a { color: var(--verde); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">GUARISMO</div>
+  <div class="sub">Ventanilla de comprobación de hojas de archivo</div>
+</header>
+
+<main>
+  <section id="veredicto" class="tarjeta veredicto ESPERA" aria-live="polite">
+    <div class="icono" id="icono" aria-hidden="true">⏳</div>
+    <div>
+      <h1 id="titulo">Preparando la comprobación…</h1>
+      <p id="bajada">La comprobación se hace entera en esta compu, sin cuentas ni contraseñas.</p>
+    </div>
+  </section>
+
+  <section id="hoja" class="tarjeta" hidden>
+    <h2>Lo que dice la hoja</h2>
+    <p class="pregunta" id="pregunta"></p>
+    <div id="hechos"></div>
+    <p class="resultado" id="resultado"></p>
+    <div id="notas"></div>
+    <div id="origen"></div>
+  </section>
+
+  <section id="controles" class="tarjeta" hidden>
+    <h2>Lo que se comprobó</h2>
+    <div id="lista"></div>
+    <details>
+      <summary>Detalle técnico</summary>
+      <div id="tecnico" class="tecnico"></div>
+    </details>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Comprobar un paquete guardado</h2>
+    <div class="soltar" id="soltar">
+      <p>Si tenés el paquete de prueba de una hoja (un archivo <code>.json</code>), se puede soltar acá
+      o <label><a href="#" id="elegir">elegirlo de la compu</a></label>.</p>
+      <input type="file" id="archivo" accept=".json,application/json" hidden>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Esta página no guarda ni envía la hoja. Todo se recalcula en esta compu: la huella del archivo
+  capturado, el valor adentro, el anclaje, la cadena hasta el sello diario y el sello en Bitcoin.
+  Para eso consulta el repositorio público de Guarismo y dos exploradores públicos de Bitcoin
+  (Blockstream y mempool.space). El código de esta ventanilla es público:
+  <a href="https://github.com/Guarismoeconomico/guarismo-datos/tree/main/motor/ventanilla" rel="noopener">motor/ventanilla</a>.</p>
+  <p id="version" class="tecnico"></p>
+</footer>
+
+<script type="module">
+import { verificarPaquete, VERSION } from "./verificar.mjs";
+
+const $ = (id) => document.getElementById(id);
+$("version").textContent = VERSION;
+
+const TITULOS = {
+  COMPROBADA: ["✅", "Hoja comprobada", "Los valores, las fechas y el texto de la hoja coinciden con lo que Guarismo capturó y selló, hasta el sello en Bitcoin."],
+  PENDIENTE: ["🕓", "Comprobada, con el sello de Bitcoin pendiente", "Todo cierra. El sello diario todavía espera su confirmación en Bitcoin, que suele tardar unas horas."],
+  INCOMPLETA: ["⚠️", "Comprobación incompleta", "Todo lo que se pudo revisar coincide, pero faltó una consulta afuera de esta compu (el repositorio público de Guarismo o los exploradores de Bitcoin). Se puede volver a intentar más tarde."],
+  PARCIAL: ["⚠️", "Comprobada en parte", "Las capturas con valor se comprobaron. Que en alguna fecha no hubo captura válida no se puede comprobar con el paquete."],
+  NO_COMPROBADA: ["❌", "Hoja NO comprobada", "Algo de lo que afirma la hoja no coincide con su prueba. El detalle está abajo."],
+};
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+  "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function fechaLarga(iso) {
+  const [a, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return `${d} de ${MESES[m - 1]} de ${a}`;
+}
+const MARCAS = { ok: "✓", falla: "✗", pendiente: "…", no_consultado: "?", no_comprobable: "~", info: "ℹ" };
+
+function estado(clase, icono, titulo, bajada) {
+  $("veredicto").className = "tarjeta veredicto " + clase;
+  $("icono").textContent = icono;
+  $("titulo").textContent = titulo;
+  $("bajada").textContent = bajada;
+}
+
+function parrafo(texto, clase) {
+  const p = document.createElement("p");
+  if (clase) p.className = clase;
+  p.textContent = texto;
+  return p;
+}
+
+function mostrar(r) {
+  const [icono, titulo, bajada] = TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+  estado(r.veredicto, icono, titulo, bajada);
+  const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
+    && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
+  const t = textoOk && r.hoja && r.hoja.texto;
+  $("hoja").hidden = !t;
+  if (t) {
+    $("hoja").hidden = false;
+    $("pregunta").textContent = t.pregunta || "";
+    $("hechos").replaceChildren(...(t.hechos || []).map((h) => parrafo(h, "hecho")));
+    $("resultado").textContent = t.resultado || "";
+    $("notas").replaceChildren(...(t.notas || []).map((n) => parrafo(n, "nota")));
+    $("origen").replaceChildren(...(t.origen || []).filter((o) => o).map((o) => {
+      const d = document.createElement("div");
+      d.className = "origen";
+      d.append(...[o.fuente, o.capturada_de, o.clase, o.sello].map((x) => parrafo(x)));
+      return d;
+    }));
+  }
+  $("controles").hidden = false;
+  // Un grupo por captura, con su fecha ("Captura del 20 de octubre de 2026").
+  const fechas = {};
+  for (const c of (r.hoja && r.hoja.capturas) || []) fechas[c.rotulo] = c.fecha;
+  const grupos = [];
+  for (const c of r.controles) {
+    let g = grupos.find((x) => x.rotulo === c.rotulo);
+    if (!g) grupos.push(g = { rotulo: c.rotulo, items: [] });
+    g.items.push(c);
+  }
+  const tituloGrupo = (rot) => rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
+    : fechas[rot] ? `Captura del ${fechaLarga(fechas[rot])}` : rot;
+  $("lista").replaceChildren(...grupos.flatMap((g) => {
+    const h = document.createElement("h3");
+    h.className = "grupo";
+    h.textContent = tituloGrupo(g.rotulo);
+    const ul = document.createElement("ul");
+    ul.className = "controles";
+    ul.append(...g.items.map((c) => {
+      const li = document.createElement("li");
+      const m = document.createElement("span");
+      m.className = "marca-" + c.estado;
+      m.setAttribute("aria-hidden", "true");
+      m.textContent = MARCAS[c.estado] || "?";
+      const txt = document.createElement("span");
+      txt.textContent = c.texto;
+      li.append(m, txt);
+      return li;
+    }));
+    return [h, ul];
+  }));
+  $("tecnico").replaceChildren(...r.controles.filter((c) => c.detalle).map((c) =>
+    parrafo(`[${c.rotulo} · ${c.nombre} · ${c.estado}] ${c.detalle}`)));
+}
+
+async function comprobar(paquete, sha) {
+  estado("ESPERA", "⏳", "Comprobando…", "Se recalcula todo en esta compu. Puede tardar unos segundos.");
+  try {
+    mostrar(await verificarPaquete(paquete, { shaEsperado: sha }));
+  } catch (e) {
+    estado("NO_COMPROBADA", "❌", "No se pudo comprobar", String(e && e.message || e));
+  }
+}
+
+// El QR de la hoja trae su huella: /verificar/#<sha256>. El paquete se busca
+// solo, al lado de esta pagina; quien recibe la hoja no tiene que hacer nada.
+const sha = (location.hash.match(/[0-9a-f]{64}/i) || [null])[0];
+async function inicio() {
+  if (!sha) {
+    estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
+    return;
+  }
+  try {
+    const r = await fetch(`paquetes/${sha.toLowerCase()}.json`, { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    await comprobar(await r.json(), sha);
+  } catch (e) {
+    estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
+      "La huella del QR es " + sha + ". Si se tiene el paquete de prueba, se puede comprobar más abajo.");
+  }
+}
+
+const zona = $("soltar");
+$("elegir").addEventListener("click", (e) => { e.preventDefault(); $("archivo").click(); });
+const MAX_PAQUETE = 64 * 1024 * 1024;
+async function leerArchivo(f) {
+  if (f.size > MAX_PAQUETE) throw new Error("el archivo es demasiado grande para ser un paquete de prueba");
+  return JSON.parse(await f.text());
+}
+$("archivo").addEventListener("change", async () => {
+  const f = $("archivo").files[0];
+  if (!f) return;
+  try { await comprobar(await leerArchivo(f), null); }
+  catch (err) { estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
+});
+zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); });
+zona.addEventListener("dragleave", () => zona.classList.remove("encima"));
+zona.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  zona.classList.remove("encima");
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  try { await comprobar(await leerArchivo(f), null); }
+  catch (err) { estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
+});
+inicio();
+</script>
+</body>
+</html>
