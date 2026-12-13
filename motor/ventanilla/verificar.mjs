@@ -24,8 +24,8 @@
 //      Guarismo. OBLIGATORIO: es lo unico que dice que el sello es DE
 //      GUARISMO (cualquiera puede sellar un archivo propio en Bitcoin)
 //   6. el sello esta en Bitcoin: el .ots prueba ESE archivo de sello, y la
-//      raiz de Merkle que resulta esta en el bloque, segun los DOS
-//      exploradores publicos (23.19-A), con prueba de trabajo real
+//      raiz de Merkle que resulta esta en el bloque, segun DOS de los tres
+//      exploradores publicos (23.19-A y 23.31-A), con prueba de trabajo real
 // Las capturas sin archivo (HUECO, SIN_CAPTURA) no se pueden comprobar con el
 // paquete: se dice ("no_comprobable") y el veredicto no es COMPROBADA.
 //
@@ -33,12 +33,28 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-13e";
+export const VERSION = "ventanilla-2026-12-13f";
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
+// Consulta 23.31-A (13-dic-2026): tres exploradores, confirman dos. Desde la
+// compu de Fredjug mempool.space se tranco 20 a 40 s y despues contesto en
+// 0,15 s; con dos exploradores eso dejaba la comprobacion incompleta.
+// BlockCypher es otro operador y otro programa: no se cae por la misma causa.
+// No da la cabecera armada: da sus seis campos (ver, prev_block, mrkl_root,
+// time, bits, nonce) y la ventanilla la rearma; tiene que dar el mismo hash
+// que BlockCypher declara y tener prueba de trabajo real, como las otras.
+// Verificado el 13-dic con el bloque 972410: la cabecera rearmada es igual
+// byte por byte a la de Blockstream. Testigo: TERCEREXPLORADOR.
 export const EXPLORADORES = [
   { nombre: "Blockstream", base: "https://blockstream.info/api" },
   { nombre: "mempool.space", base: "https://mempool.space/api" },
+  { nombre: "BlockCypher", base: "https://api.blockcypher.com/v1/btc/main", tipo: "blockcypher" },
 ];
+// Cuantos exploradores tienen que coincidir para dar el bloque por confirmado
+// (23.19-A: dos, con prueba de trabajo real).
+export const CONFIRMAN = 2;
+// Cuando ya confirmaron dos, cuanto mas se espera al resto antes de decidir.
+// Si en ese tiempo alguno dice que el bloque NO tiene el sello, es falla.
+const GRACIA_MS = 3000;
 // Consulta 23.27-A (13-dic-2026): tiempo maximo de cada consulta afuera (el
 // repositorio publico y los exploradores). mempool.space tardo 52 segundos en
 // una consulta y la ventanilla quedo en "Comprobando…" sin decir nada. Pasado
@@ -760,14 +776,43 @@ export async function trabajoDeCabecera(cab) {
 // bloque de esa altura (bytes 36..68 de la cabecera, en el orden en que
 // viajan). Se pregunta a cada explorador por separado; la cabecera tiene que
 // ser la de ese hash y tener prueba de trabajo real.
-async function comprobarEnBloque(at, fetchFn, exploradores, powMinimo) {
-  // 23.27-A: los exploradores se consultan a la vez; el orden del resultado es
-  // el de la lista, asi el texto no depende de cual contesta primero.
-  return Promise.all(exploradores.map(async (ex) => {
+// 23.31-A: la cabecera de 80 bytes a partir de los campos de BlockCypher, en el
+// orden y con los bytes como viajan en Bitcoin (enteros en little-endian; los
+// hashes, que se escriben al reves, se dan vuelta).
+function cabeceraDeCampos(j, altura) {
+  const hex64 = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
+  const u32 = (x) => Number.isInteger(x) && x >= -(2 ** 31) && x < 2 ** 32;
+  const segundos = Date.parse(j && j.time) / 1000;
+  if (!j || j.height !== altura || !hex64(j.hash) || !hex64(j.prev_block) || !hex64(j.mrkl_root)
+      || !u32(j.ver) || !u32(j.bits) || !u32(j.nonce) || !Number.isInteger(segundos) || segundos < 0) {
+    throw new Error("respuesta rara");
+  }
+  const cab = new Uint8Array(80);
+  const dv = new DataView(cab.buffer);
+  dv.setUint32(0, j.ver >>> 0, true);
+  cab.set(hexABytes(j.prev_block).reverse(), 4);
+  cab.set(hexABytes(j.mrkl_root).reverse(), 36);
+  dv.setUint32(68, segundos >>> 0, true);
+  dv.setUint32(72, j.bits >>> 0, true);
+  dv.setUint32(76, j.nonce >>> 0, true);
+  return { hash: j.hash, cab };
+}
+
+async function consultarExplorador(at, fetchFn, ex, powMinimo) {
     try {
-      const hash = await traerTexto(fetchFn, `${ex.base}/block-height/${at.altura}`);
-      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("respuesta rara");
-      const cab = hexABytes(await traerTexto(fetchFn, `${ex.base}/block/${hash}/header`));
+      let hash, cab;
+      if (ex.tipo === "blockcypher") {
+        let j;
+        try { j = JSON.parse(await traerTexto(fetchFn, `${ex.base}/blocks/${at.altura}?limit=1`)); } catch (e) {
+          if (e instanceof SyntaxError) throw new Error("respuesta rara");
+          throw e;
+        }
+        ({ hash, cab } = cabeceraDeCampos(j, at.altura));
+      } else {
+        hash = await traerTexto(fetchFn, `${ex.base}/block-height/${at.altura}`);
+        if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("respuesta rara");
+        cab = hexABytes(await traerTexto(fetchFn, `${ex.base}/block/${hash}/header`));
+      }
       if (cab.length !== 80) throw new Error("cabecera de largo raro");
       const h2 = (await sha256(await sha256(cab))).reverse();
       if (bytesAHex(h2) !== hash) throw new Error("la cabecera no es la del bloque");
@@ -780,7 +825,45 @@ async function comprobarEnBloque(at, fetchFn, exploradores, powMinimo) {
     } catch (e) {
       return { explorador: ex.nombre, ok: null, error: String(e.message || e) };
     }
-  }));
+}
+
+// Los exploradores se consultan a la vez (23.27-A) y el resultado sale en el
+// orden de la lista, no en el de llegada. 23.31-A: no se espera al ultimo si
+// ya confirmaron dos; se le dan GRACIA_MS mas y despues se decide con lo que
+// hay. El que no llego queda como "no se pudo consultar", nunca como "ok".
+function comprobarEnBloque(at, fetchFn, exploradores, powMinimo) {
+  const quorum = Math.min(CONFIRMAN, exploradores.length);
+  return new Promise((resolver) => {
+    const res = new Array(exploradores.length).fill(null);
+    let listos = 0, gracia = null, terminado = false;
+    const cerrar = () => {
+      if (terminado) return;
+      terminado = true;
+      if (gracia) clearTimeout(gracia);
+      resolver(res.map((r, i) => r || { explorador: exploradores[i].nombre, ok: null,
+        error: "no contestó a tiempo; ya habían confirmado otros dos" }));
+    };
+    exploradores.forEach((ex, i) => {
+      // Auditoria 15 (m1): consultarExplorador no rechaza, pero si algun dia
+      // lo hiciera, el explorador queda "no se pudo consultar" y la
+      // comprobacion no se cuelga.
+      consultarExplorador(at, fetchFn, ex, powMinimo)
+        .catch((e) => ({ explorador: ex.nombre, ok: null, error: String((e && e.message) || e) }))
+        .then((r) => {
+        if (terminado) return;
+        res[i] = r;
+        listos += 1;
+        if (listos === exploradores.length) return cerrar();
+        if (!gracia && res.filter((x) => x && x.ok === true).length >= quorum) gracia = setTimeout(cerrar, GRACIA_MS);
+      });
+    });
+    if (!exploradores.length) cerrar();
+  });
+}
+
+// "A", "A y B", "A, B y C".
+function enLista(nombres) {
+  return nombres.length < 2 ? nombres.join("") : `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -955,7 +1038,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
   let unSolo = null;
   const detalles = [];
   for (const at of btc) {
-    avisar(opciones, `Consultando el bloque ${at.altura} de Bitcoin en ${exploradores.map((x) => x.nombre).join(" y ")}…`);
+    avisar(opciones, `Consultando el bloque ${at.altura} de Bitcoin en ${enLista(exploradores.map((x) => x.nombre))}…`);
     const res = await comprobarEnBloque(at, fetchFn, exploradores, powMinimo);
     detalles.push(`bloque ${at.altura}: ` + res.map((r) => `${r.explorador} ${r.ok === true ? "ok" : r.ok === false ? "NO" : r.error}`).join(", "));
     const oks = res.filter((r) => r.ok === true);
@@ -967,9 +1050,9 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
       control(controles, R, "bitcoin", "falla", `El bloque ${at.altura} de Bitcoin es anterior a la captura: el sello no puede incluirla.`, detalles.join(" · "));
       return;
     }
-    if (oks.length === exploradores.length) {
+    if (oks.length >= Math.min(CONFIRMAN, exploradores.length)) {
       control(controles, R, "bitcoin", "ok",
-        `El sello está en el bloque ${at.altura} de Bitcoin, del ${fechaLarga(oks[0].hora_utc)} (fecha UTC), según ${oks.map((r) => r.explorador).join(" y ")}.`,
+        `El sello está en el bloque ${at.altura} de Bitcoin, del ${fechaLarga(oks[0].hora_utc)} (fecha UTC), según ${enLista(oks.map((r) => r.explorador))}.`,
         detalles.join(" · "));
       // 23.20-A (M6): las capturas de la genesis (1-sep a 14-oct-2026) se
       // sellaron todas juntas despues. Bitcoin prueba el dia del bloque; el dia
@@ -985,7 +1068,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
   }
   control(controles, R, "bitcoin", "no_consultado",
     unSolo
-      ? `El sello figura en el bloque ${unSolo.at.altura} de Bitcoin según ${unSolo.ex}, pero no se pudo confirmar con el segundo explorador desde este navegador.`
+      ? `El sello figura en el bloque ${unSolo.at.altura} de Bitcoin según ${unSolo.ex}, pero no se pudo confirmar con un segundo explorador desde este navegador.`
       : "No se pudo consultar ningún explorador de Bitcoin desde este navegador. La prueba está completa en el paquete; falta solo esa consulta.",
     detalles.join(" · "));
 }
