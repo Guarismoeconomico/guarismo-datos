@@ -131,6 +131,33 @@ EL IPC SE SACO LA FECHA DEL NOMBRE — 21-nov-2026 (consulta 23.6 -> A)
     del cuadro no esta en la boveda. Los datos del IPC si: vienen por los csv
     de URL fija. Testigo: SINFECHA.
 
+LA BALANZA DE PAGOS COMPLETA — 13-dic-2026 (consulta 23.29 -> A, paso 1)
+    Hasta hoy solo entraba bdp_servicios_pais. Reconocimiento del 13-dic
+    desde el navegador, sobre la pagina del INDEC Nivel4-Tema-3-35-45 (de
+    ahi salen todas las URLs; ninguna se armo):
+      - VERIFICADO: los cuadros integrados llevan la edicion en el nombre
+        (cin_II_2026.xls) y el servidor conserva las ediciones viejas: se
+        pidieron cin_I_2020, cin_IV_2022, cin_I_2024, cin_IV_2024 y las de
+        2025 y 2026, y todas respondieron con un Excel. Entran en el paso 2.
+      - VERIFICADO: los cinco archivos de nombre fijo que entran (los tres
+        SDMX y las dos bases) tienen hoy Last-Modified del 29-sep-2026, el
+        dia del informe del 2T (fecha impresa en el informe). La
+        metodologia es de otra fecha y no se pisa con el informe. El del
+        3T sale el 22-dic-2026 (calendario del INDEC del 2do semestre).
+      - INFERIDO, de un solo caso: que el INDEC los pisa con cada informe.
+        Si es asi, la version del 2T desaparece el 22-dic. Por eso van
+        primero, y el manifiesto del 14-dic tiene que decir 29-sep.
+      - Tambien entra la Metodologia INDEC N 23, por la regla del Tier 4
+        (cada metodologia, hasheada).
+      - NO entran tres SDMX que repiten el dato de un csv o xlsx de la misma
+        pagina (Base_transferencias_SDMX.xml, base_servicios_digitales_
+        SDMX.xml y base_trimestral_servicios_SDMX.xml, de 59 MB): el csv y
+        el xlsx entran ahora, y el de servicios por pais ya estaba.
+    Hipotesis de un caso: cin_II_2025.xls tiene Last-Modified 3-oct-2025 y
+    el informe del 2T-2025 se difundio el lunes 29-sep-2025 (prensa de ese
+    dia). El INDEC pudo retocar la edicion despues de publicarla.
+    Testigo: SDMXBDP.
+
 RETROCESO POR ERROR — diagnosticado y corregido el 15-sep-2026
     Hasta esta version, bajar_resolviendo() pasaba al candidato siguiente
     ante CUALQUIER error. Si el archivo del periodo vigente existia pero el
@@ -352,6 +379,48 @@ ARCHIVOS = {
         "ext": "csv",
         "desc": "Balanza de pagos. Servicios trimestrales por rubro y pais. "
                 "URL verificada sobre informe de 2025 — confirmar en el primer manifiesto.",
+    },
+    # Balanza de pagos completa (consulta 23.29 -> A, paso 1, 13-dic-2026).
+    # Patron (a): nombre fijo. Las URLs y los rotulos ("Anios ...") salen de la
+    # pagina Nivel4-Tema-3-35-45. El nombre en mayusculas (IIP.XML, EXD.XML)
+    # es el que usa el INDEC.
+    "bdp_sdmx_bop": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/BOP.xml",
+        "ext": "xml",
+        "desc": "Estadisticas de balanza de pagos, en formato SDMX-ML. Anios 2006-2026 "
+                "(rotulo de la pagina del INDEC al 13-dic-2026). Nombre fijo.",
+    },
+    "bdp_sdmx_iip": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/IIP.XML",
+        "ext": "xml",
+        "desc": "Estadisticas de posicion de inversion internacional, en formato "
+                "SDMX-ML. Anios 2006-2026 (rotulo de la pagina del INDEC al "
+                "13-dic-2026). Nombre fijo.",
+    },
+    "bdp_sdmx_exd": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/EXD.XML",
+        "ext": "xml",
+        "desc": "Estadisticas de deuda externa, en formato SDMX-ML. Anios 2006-2026 "
+                "(rotulo de la pagina del INDEC al 13-dic-2026). Nombre fijo.",
+    },
+    "bdp_transferencias_pais": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/base_transferencias_personales.csv",
+        "ext": "csv",
+        "desc": "Base de datos de la estimacion de las transferencias personales de "
+                "la balanza de pagos por pais interlocutor. Anios 2015-2026 (rotulo "
+                "de la pagina del INDEC al 13-dic-2026). Nombre fijo.",
+    },
+    "bdp_servicios_digitales": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/base_servicios_digitales.xlsx",
+        "ext": "xlsx",
+        "desc": "Estimacion de la importacion de servicios digitales: base de datos "
+                "en xlsx de la pagina de balanza de pagos del INDEC. Nombre fijo.",
+    },
+    "bdp_metodologia_23": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/bdp_pii_de_metodologia_23.pdf",
+        "ext": "pdf",
+        "desc": "Metodologia INDEC N 23: balanza de pagos, posicion de inversion "
+                "internacional y deuda externa. Metodologia hasheada del Tier 4.",
     },
     "comex_metodologia_precios": {
         "url": "https://www.indec.gob.ar/ftp/cuadros/economia/metodologia_preciosycantidades.pdf",
@@ -801,6 +870,7 @@ TIPOS = {
     "csv": "text/csv; charset=utf-8",
     "txt": "text/plain; charset=utf-8",
     "zip": "application/zip",
+    "xml": "application/xml",
 }
 
 
