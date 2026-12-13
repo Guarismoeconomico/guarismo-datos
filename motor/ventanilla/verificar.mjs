@@ -33,7 +33,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-13d";
+export const VERSION = "ventanilla-2026-12-13e";
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
 export const EXPLORADORES = [
   { nombre: "Blockstream", base: "https://blockstream.info/api" },
@@ -666,28 +666,56 @@ export async function leerOts(otsBytes) {
 // Un sitio que ya no respondio no se vuelve a esperar en la misma comprobacion:
 // el sello trae una atestacion por calendario (hasta 4 bloques), y la prueba
 // del 13-dic mostro que un explorador caido costaba 4 veces el tiempo maximo.
+// Consulta 23.30-A (13-dic-2026): antes de darlo por caido se le da UN
+// reintento. La primera consulta a mempool.space tardo 6,6 s, mas de 20 s y
+// 17,6 s, y la siguiente 0,15 s: lo lento es armar la primera conexion, y para
+// el reintento ya esta armada. Un solo reintento por sitio y por
+// comprobacion: el peor caso es el doble del tiempo maximo, no cuatro veces.
+// Testigo: REINTENTOUNICO.
 function conTiempoMaximo(fetchFn, ms) {
   if (!fetchFn || !(ms > 0) || typeof AbortController !== "function") return fetchFn;
   const lentos = new Set();
-  return (url, init = {}) => {
-    let sitio = "";
-    try { sitio = new URL(url).host; } catch { /* se consulta igual */ }
-    if (sitio && lentos.has(sitio)) return Promise.reject(new Error("no respondió antes, en esta misma comprobación"));
+  const reintentados = new Set();
+  const segundos = Math.round(ms / 1000);
+  const intento = (url, init, sitio) => {
     const corte = new AbortController();
     setTimeout(() => corte.abort(), ms);
-    const cortado = () => {
-      if (sitio) lentos.add(sitio);
-      return new Error(`no respondió en ${Math.round(ms / 1000)} segundos`);
-    };
     return fetchFn(url, { ...init, signal: corte.signal }).then((r) => {
       // Auditoria 12: el corte puede llegar mientras se lee el cuerpo. Se
       // envuelven las dos lecturas que usa la ventanilla para que digan lo
-      // mismo que un corte antes de la respuesta, y marquen el sitio.
+      // mismo que un corte antes de la respuesta, y marquen el sitio. Aca ya
+      // no hay reintento: la respuesta empezo a llegar.
       const leer = (k) => typeof r[k] !== "function" ? undefined : async () => {
-        try { return await r[k](); } catch (e) { throw corte.signal.aborted ? cortado() : e; }
+        try { return await r[k](); } catch (e) {
+          if (!corte.signal.aborted) throw e;
+          if (sitio) lentos.add(sitio);
+          throw new Error(`no respondió en ${segundos} segundos`);
+        }
       };
       return { ok: r.ok, status: r.status, text: leer("text"), arrayBuffer: leer("arrayBuffer") };
-    }, (e) => { throw corte.signal.aborted ? cortado() : e; });
+    }, (e) => { throw corte.signal.aborted ? Object.assign(new Error("corte"), { corte: true }) : e; });
+  };
+  return async (url, init = {}) => {
+    let sitio = "";
+    try { sitio = new URL(url).host; } catch { /* se consulta igual */ }
+    if (sitio && lentos.has(sitio)) throw new Error("no respondió antes, en esta misma comprobación");
+    try {
+      return await intento(url, init, sitio);
+    } catch (e) {
+      if (!e.corte) throw e;
+      if (!sitio || reintentados.has(sitio)) {
+        if (sitio) lentos.add(sitio);
+        throw new Error(`no respondió en ${segundos} segundos`);
+      }
+      reintentados.add(sitio);
+    }
+    try {
+      return await intento(url, init, sitio);
+    } catch (e) {
+      if (!e.corte) throw e;
+      lentos.add(sitio);
+      throw new Error(`no respondió en ${segundos} segundos, ni al reintentar`);
+    }
   };
 }
 
