@@ -83,7 +83,7 @@
     <div class="icono" id="icono" aria-hidden="true">⏳</div>
     <div>
       <h1 id="titulo">Preparando la comprobación…</h1>
-      <p id="bajada">La comprobación se hace entera en esta compu, sin cuentas ni contraseñas.</p>
+      <p id="bajada">La comprobación se hace entera en este navegador, sin cuentas ni contraseñas.</p>
     </div>
   </section>
 
@@ -126,7 +126,7 @@
 </main>
 
 <footer>
-  <p>Esta página no guarda ni envía la hoja. Todo se recalcula en esta compu: la huella del archivo
+  <p>Esta página no guarda ni envía la hoja. Todo se recalcula en este navegador: la huella del archivo
   capturado, el valor adentro, el anclaje, la cadena hasta el sello diario y el sello en Bitcoin.
   Para eso consulta el repositorio público de Guarismo y dos exploradores públicos de Bitcoin
   (Blockstream y mempool.space). El código de esta ventanilla es público:
@@ -157,7 +157,7 @@ $("version").textContent = VERSION;
 const TITULOS = {
   COMPROBADA: ["✅", "Hoja comprobada", "Los valores, las fechas y el texto de la hoja coinciden con lo que Guarismo capturó y selló, hasta el sello en Bitcoin."],
   PENDIENTE: ["🕓", "Comprobada, con el sello de Bitcoin pendiente", "Todo cierra. El sello diario todavía espera su confirmación en Bitcoin, que suele tardar unas horas."],
-  INCOMPLETA: ["⚠️", "Comprobación incompleta", "Todo lo que se pudo revisar coincide, pero faltó una consulta afuera de esta compu (el repositorio público de Guarismo o los exploradores de Bitcoin). Se puede volver a intentar más tarde."],
+  INCOMPLETA: ["⚠️", "Comprobación incompleta", "Todo lo que se pudo revisar coincide, pero faltó una consulta afuera de este navegador (el repositorio público de Guarismo o los exploradores de Bitcoin). Se puede volver a intentar más tarde."],
   PARCIAL: ["⚠️", "Comprobada en parte", "Las capturas con valor se comprobaron. Que en alguna fecha no hubo captura válida no se puede comprobar con el paquete."],
   NO_COMPROBADA: ["❌", "Hoja NO comprobada", "Algo de lo que afirma la hoja no coincide con su prueba. El detalle está abajo."],
 };
@@ -262,9 +262,11 @@ async function comprobar(paquete, sha, mio = nuevaBusqueda()) {
       "Le faltan funciones que la comprobación necesita. La hoja no se juzgó: se puede abrir esta misma dirección en un navegador actualizado.");
     return;
   }
-  estado("ESPERA", "⏳", "Comprobando…", "Se recalcula todo en esta compu. Puede tardar unos segundos.");
+  estado("ESPERA", "⏳", "Comprobando…", "Se recalcula todo en este navegador. Puede tardar unos segundos.");
   try {
-    const r = await verificarPaquete(paquete, { shaEsperado: sha });
+    // 23.27-A: el paso en que va, mientras sea la busqueda vigente.
+    const avance = (texto) => { if (mio === turno) $("bajada").textContent = texto; };
+    const r = await verificarPaquete(paquete, { shaEsperado: sha, avance });
     if (mio === turno) mostrar(r);
   } catch (e) {
     if (mio === turno) estado("NO_COMPROBADA", "❌", "No se pudo comprobar", String(e && e.message || e));
