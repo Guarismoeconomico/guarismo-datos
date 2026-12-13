@@ -1,0 +1,94 @@
+name: Guarismo motor hoja (manual, solo lectura)
+
+# PIEZA 4 DEL MOTOR: la hoja canonica (consulta 21.9-A). MANUAL, sin reloj.
+#
+# Corre el as-of (motor/asof.py, piezas 2 y 3) y con su resultado arma la
+# hoja canonica (motor/hoja.py): el JSON que se comprueba, con su sha256 en
+# un archivo aparte. Adjunta asof.json, hoja.json y hoja.json.sha256.
+#
+# SOLO LECTURA: lleva solo las credenciales R2_* que el as-of ya usa para
+# leer. NO lleva SUPABASE_*. No escribe en R2, ni en Supabase, ni en el repo.
+# La hoja NO tiene numero de registro: el registro de emision es la pieza 7
+# (enero, con SI explicito), y es lo unico que va a escribir.
+#
+# QUE MIRAR EN EL LOG
+#   · El paso del as-of: lo mismo que motor-asof (VALOR / HUECO / ...).
+#   · El paso de la hoja: el texto de plantilla y "sha256 de la hoja".
+#   · Dos corridas con los mismos parametros Y EL MISMO ARCHIVO dan el MISMO
+#     sha256 de la hoja. Si entre las dos corridas se sello una captura, o
+#     aparecio una captura cercana nueva, la hoja cambia (y dice por que).
+#   · "✗ no sale ninguna hoja": el asof.json no cerro. No se entrega nada.
+#
+# OJO, REPO PUBLICO: el log y los adjuntos de esta corrida los puede ver
+# cualquiera. Sirve para la demo y para el laboratorio; NO para la hoja de un
+# cliente (su pedido dice que le interesa). Eso se resuelve en la pieza 7.
+#
+# LOS CAMPOS PASAN POR VARIABLE DE ENTORNO, nunca directo al comando, y
+# motor/asof.py los valida con un patron fijo. Lo raro sale con codigo 2.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "Serie (ej.: emae_desest)"
+        required: true
+        default: "emae_desest"
+      periodo:
+        description: "Periodo del dato (AAAA-MM, o AAAA-MM-DD si la serie es diaria)"
+        required: true
+        default: "2026-07"
+      fecha:
+        description: "Dia de la captura (AAAA-MM-DD, hora argentina)"
+        required: true
+      fecha2:
+        description: "Segundo dia, posterior al primero, para comparar (opcional, AAAA-MM-DD)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  hoja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install boto3
+
+      - name: As-of del archivo (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie }}
+          PERIODO: ${{ inputs.periodo }}
+          FECHA: ${{ inputs.fecha }}
+          FECHA2: ${{ inputs.fecha2 }}
+        run: python motor/asof.py --serie="$SERIE" --periodo="$PERIODO" --fecha="$FECHA" --fecha2="$FECHA2" --salida=asof.json
+
+      - name: Hoja canonica (solo lectura, sin credenciales)
+        run: python motor/hoja.py --entrada=asof.json --salida=hoja.json
+
+      - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
+        run: sha256sum -c hoja.json.sha256
+
+      - name: Adjuntar la hoja a la corrida
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hoja-${{ github.run_id }}
+          path: |
+            asof.json
+            hoja.json
+            hoja.json.sha256
+          retention-days: 30
+          if-no-files-found: warn
