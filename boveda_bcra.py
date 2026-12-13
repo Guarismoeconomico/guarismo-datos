@@ -70,6 +70,47 @@ HUECOS, NO MENTIRAS
     Un truncamiento silencioso no seria un hueco: seria un archivo incompleto
     que parece completo. Por eso el corte de paginacion falla ruidoso.
 
+SERIE DEGRADADA — LA GUARDIA DE LA 21.8-b (consulta 23.2 -> A, 29-oct-2026)
+    Hasta esta version, una serie que llegaba con 0 puntos SIN error se
+    archivaba como OK con n=0, sin hueco. Y nada comparaba el rango de cada
+    serie contra lo que el propio catalogo declara en el mismo snapshot.
+    Medido hacia atras (medir_bcra.py, commit 599e5b7): 69 snapshots del 2-sep
+    al 28-oct, 0 veces cero-sin-hueco, 0 series achicadas, 0 vacios. El
+    agujero no se activo nunca; se cierra antes de que se active.
+
+      (0) 0 PUNTOS -> HUECO registrado, con error. Nunca mas OK con n=0.
+
+      (1) CONTRA EL CATALOGO del mismo snapshot, ASIMETRICA: la serie esta
+          degradada si TERMINA ANTES que ultFechaInformada o EMPIEZA DESPUES
+          que primerFechaInformada. La igualdad no se exige: medido, CER, UVA,
+          UVI, ICL y uso de justicia terminan DESPUES del catalogo todos los
+          dias (publican fechas futuras), y reservas, IPC mensual, M2 y
+          BAIBAR empiezan ANTES desde el 13-oct (ganaron un punto viejo y el
+          catalogo no se actualizo). La regla asimetrica dio 0 casos en 2.139
+          mediciones. Es lo que deja un corte de paginacion: el BCRA entrega
+          de lo mas nuevo a lo mas viejo. Si el catalogo vino en hueco, esta
+          guardia no actua ese dia.
+
+      (2) CONTRA LA REFERENCIA, con memoria: la misma regla que datos.gob. Se
+          leen los ultimos VENTANA_REFERENCIA snapshots de este prefijo en R2
+          y por serie se toma lo mas largo (mayor n, menor desde, mayor hasta)
+          y el MINIMO de vacios. Menos puntos, empezar despues, terminar
+          antes o traer mas vacios: degradada. Ve lo que el catalogo no ve:
+          un agujero en el medio de la serie, o valores vacios.
+
+    Si salta cualquiera, la serie se baja UNA vez mas y si sigue, degradada:
+    n=0, "error", la clave "degradada" (recibidos, rango, intentos, vacios,
+    sha256_evidencia), la "referencia" y lo recibido en "evidencia_parcial",
+    nunca bajo "puntos" ni con sha256. Asimetrica: crecer, ganar un punto
+    viejo o revisar valores (lo normal: depositos, prestamos) no suena.
+    Codigo de salida 0, como los huecos. Si R2 no se puede leer, la (2) se
+    apaga CON AVISO y la (0) y la (1) siguen solas.
+
+    LIMITE CONOCIDO (igual que en datos.gob): despues de una racha de huecos
+    mas larga que la ventana, la referencia que viaja es la de ANTES de la
+    racha. Un agujero en el medio solo suena si deja la serie por debajo de lo
+    que tenia entonces; uno en las puntas lo ataja igual el catalogo.
+
 DETERMINISMO
     gzip mtime=0 + json sort_keys=True: mismo contenido, mismo sha256. Misma
     regla que el sellador, que crudo_r2.py y que boveda_datosgob.py.
@@ -95,7 +136,7 @@ import ssl
 import sys
 import time
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -118,6 +159,11 @@ TIMEOUT = 60
 PAUSA = 0.35           # cortesia entre llamadas
 REINTENTOS = 3
 TOPE_PAGINAS = 60      # cinturon: 60.000 puntos por serie es mas que de sobra
+
+# 21.8-b: cuantas bajadas completas de una serie antes de declararla
+# degradada, y cuantos snapshots anteriores se miran para la referencia.
+INTENTOS_SERIE = 2
+VENTANA_REFERENCIA = 7
 
 BUCKET_DEFAULT = "guarismo-crudo"
 PREFIJO = "boveda/bcra"
@@ -291,9 +337,155 @@ def bajar_serie(idv):
         f"pagina corta ({len(puntos)} puntos bajados). Posible truncamiento.")
 
 
-def capturar():
+# ---------------------------------------------------------------------------
+# 21.8-b — referencia (lo mas largo de los ultimos snapshots) y catalogo
+# ---------------------------------------------------------------------------
+
+def _fecha(x):
+    """Fecha comparable como texto AAAA-MM-DD. None si no hay."""
+    return None if x in (None, "") else str(x)[:10]
+
+
+def _vacio(p):
+    """Un punto sin valor: todo lo que no es la fecha viene vacio (o no viene)."""
+    if not isinstance(p, dict):
+        return True
+    valores = [v for k, v in p.items() if k != "fecha"]
+    return not valores or all(v is None for v in valores)
+
+
+def contar_vacios(puntos):
+    return sum(1 for p in puntos if _vacio(p))
+
+
+def cliente_r2():
+    """Cliente S3 contra R2 para LEER la referencia. Lanza si faltan credenciales."""
+    import boto3
+    from botocore.config import Config
+
+    endpoint = os.getenv("R2_ENDPOINT")
+    key = os.getenv("R2_ACCESS_KEY_ID")
+    secret = os.getenv("R2_SECRET_ACCESS_KEY")
+    if not (endpoint and key and secret):
+        raise RuntimeError("faltan R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY")
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint.rstrip("/"),
+        aws_access_key_id=key,
+        aws_secret_access_key=secret,
+        region_name="auto",
+        config=Config(signature_version="s3v4",
+                      retries={"max_attempts": 5, "mode": "standard"}),
+    )
+
+
+def _mes_anterior(ahora):
+    return ahora.replace(day=1) - timedelta(days=1)
+
+
+def listar_snapshots(s3, bucket, ahora, cuantos):
+    """Las claves de los ultimos `cuantos` snapshots (mes en curso + anterior)."""
+    claves = []
+    for mes in (_mes_anterior(ahora), ahora):
+        prefijo = f"{PREFIJO}/{mes:%Y/%m}/snapshot_"
+        token = None
+        while True:
+            args = {"Bucket": bucket, "Prefix": prefijo}
+            if token:
+                args["ContinuationToken"] = token
+            r = s3.list_objects_v2(**args)
+            for o in r.get("Contents") or []:
+                if o["Key"].endswith(".ndjson.gz"):
+                    claves.append(o["Key"])
+            if not r.get("IsTruncated"):
+                break
+            token = r.get("NextContinuationToken")
+    return sorted(set(claves))[-cuantos:]
+
+
+def _mejor(a, b):
+    """De dos referencias de la misma serie, la mas larga en cada dimension
+    y el MINIMO de vacios."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    conocidos = [v for v in (a.get("vacios"), b.get("vacios")) if v is not None]
+    return {
+        "n": max(a["n"], b["n"]),
+        "desde": min(a["desde"], b["desde"]),
+        "hasta": max(a["hasta"], b["hasta"]),
+        "objeto": a.get("objeto") if a["n"] >= b["n"] else b.get("objeto"),
+        "vacios": min(conocidos) if conocidos else None,
+    }
+
+
+def leer_referencia(s3, bucket, ahora):
+    """Por serie, la referencia mas larga de los ultimos snapshots.
+    Devuelve (referencias, nota). Sin nada legible: ({}, motivo)."""
+    claves = listar_snapshots(s3, bucket, ahora, VENTANA_REFERENCIA)
+    if not claves:
+        return {}, "sin snapshots anteriores bajo " + PREFIJO
+    refs, leidos = {}, 0
+    for clave in claves:
+        cuerpo = s3.get_object(Bucket=bucket, Key=clave)["Body"].read()
+        for linea in gzip.decompress(cuerpo).decode("utf-8").splitlines():
+            if not linea.strip():
+                continue
+            fila = json.loads(linea)
+            if fila.get("tipo") != "serie" or not fila.get("serie"):
+                continue
+            if fila.get("n", 0) > 0 and fila.get("desde") and fila.get("hasta"):
+                aporte = {"n": fila["n"], "desde": _fecha(fila["desde"]),
+                          "hasta": _fecha(fila["hasta"]), "objeto": clave,
+                          "vacios": contar_vacios(fila.get("puntos") or [])}
+            elif isinstance(fila.get("referencia"), dict) and fila["referencia"].get("n"):
+                aporte = dict(fila["referencia"])
+            else:
+                continue
+            refs[fila["serie"]] = _mejor(refs.get(fila["serie"]), aporte)
+        leidos += 1
+    nota = f"{leidos} snapshots leidos ({claves[0].rsplit('/', 1)[-1]} … {claves[-1].rsplit('/', 1)[-1]})"
+    return refs, nota
+
+
+def _fuera_del_catalogo(desde, hasta, meta):
+    """(1) Asimetrica contra el catalogo del mismo snapshot. None si esta bien."""
+    ult, prim = _fecha(meta.get("ultFechaInformada")), _fecha(meta.get("primerFechaInformada"))
+    if ult and hasta < ult:
+        return f"la serie termina en {hasta} y el catalogo declara ultFechaInformada {ult}"
+    if prim and desde > prim:
+        return f"la serie empieza en {desde} y el catalogo declara primerFechaInformada {prim}"
+    return None
+
+
+def _problema(puntos, meta, ref):
+    """Por que esta bajada NO es una serie completa. None si esta bien."""
+    if not puntos:
+        return None  # el vacio es hueco (0), no degradacion; lo trata capturar()
+    n = len(puntos)
+    desde, hasta = _fecha(puntos[0].get("fecha")), _fecha(puntos[-1].get("fecha"))
+    motivo = _fuera_del_catalogo(desde, hasta, meta) if meta else None
+    if motivo:
+        return motivo
+    if ref:
+        if n < ref["n"]:
+            return f"recibi {n} puntos y la referencia tiene {ref['n']}"
+        if desde > ref["desde"]:
+            return f"la serie empieza en {desde} y la referencia en {ref['desde']}"
+        if hasta < ref["hasta"]:
+            return f"la serie termina en {hasta} y la referencia en {ref['hasta']}"
+        if ref.get("vacios") is not None:
+            v = contar_vacios(puntos)
+            if v > ref["vacios"]:
+                return f"recibi {v} puntos vacios y la referencia tiene {ref['vacios']}"
+    return None
+
+
+def capturar(refs=None):
+    refs = refs or {}
     ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    lineas, huecos, total_puntos = [], 0, 0
+    lineas, huecos, total_puntos, degradadas = [], 0, 0, 0
 
     # ---- 1. Catalogo -----------------------------------------------------
     print(f"[bcra] catalogo completo (cabeza de TODAS las series)")
@@ -344,10 +536,40 @@ def capturar():
                                           "actual": meta.get("descripcion")}
             print(f"   [bcra] {clave:<28} AVISO — descripcion cambiada")
 
+        ref = refs.get(clave)
         try:
-            puntos = bajar_serie(idv)
+            puntos, motivo, intentos = [], None, 0
+            while intentos < INTENTOS_SERIE:
+                intentos += 1
+                puntos = bajar_serie(idv)
+                motivo = _problema(puntos, meta, ref)
+                if motivo is None:
+                    break
+                if intentos < INTENTOS_SERIE:
+                    time.sleep(PAUSA * 2)
+            if not puntos:
+                raise ValueError("la API respondio 0 puntos")
             cuerpo = json.dumps(puntos, ensure_ascii=False, sort_keys=True,
                                 default=str).encode("utf-8")
+            if motivo is not None:
+                fila["n"] = 0
+                fila["puntos"] = []
+                fila["error"] = f"serie degradada: {motivo}"
+                fila["degradada"] = {
+                    "recibidos": len(puntos),
+                    "desde_recibido": puntos[0].get("fecha"),
+                    "hasta_recibido": puntos[-1].get("fecha"),
+                    "intentos": intentos,
+                    "vacios_recibidos": contar_vacios(puntos),
+                    "sha256_evidencia": hashlib.sha256(cuerpo).hexdigest(),
+                }
+                fila["referencia"] = ref
+                fila["evidencia_parcial"] = puntos
+                degradadas += 1
+                print(f"   [bcra] {clave:<28} DEGRADADA — {motivo}")
+                lineas.append(fila)
+                time.sleep(PAUSA)
+                continue
             fila["n"] = len(puntos)
             fila["desde"] = puntos[0].get("fecha") if puntos else None
             fila["hasta"] = puntos[-1].get("fecha") if puntos else None
@@ -361,17 +583,18 @@ def capturar():
             fila["n"] = 0
             fila["puntos"] = []
             fila["error"] = f"{type(e).__name__}: {e}"
+            fila["referencia"] = ref
             huecos += 1
             print(f"   [bcra] {clave:<28} HUECO — {type(e).__name__}: {e}")
 
         lineas.append(fila)
         time.sleep(PAUSA)
 
-    return lineas, cat_ok, series_ok, huecos, total_puntos, cat_declarado
+    return lineas, cat_ok, series_ok, huecos, total_puntos, cat_declarado, degradadas
 
 
 def empaquetar(lineas, cat_ok, series_ok, huecos, total_puntos, tls,
-               cat_declarado=None):
+               cat_declarado=None, degradadas=0, referencia_nota=None):
     """Arma el NDJSON gzipeado. Devuelve (bytes, sha256, manifiesto)."""
     ahora = datetime.now(timezone.utc)
     manifiesto = {
@@ -387,6 +610,8 @@ def empaquetar(lineas, cat_ok, series_ok, huecos, total_puntos, tls,
         "series_pedidas": len(PRINCIPALES),
         "series_ok": series_ok,
         "huecos": huecos,
+        "degradadas": degradadas,
+        "guardia_referencia": referencia_nota,
         "puntos_totales": total_puntos,
         "run_id": os.getenv("GITHUB_RUN_ID", "local"),
         "commit": os.getenv("GITHUB_SHA", "local"),
@@ -463,16 +688,32 @@ def main():
     else:
         print(f"[bcra] TLS: no se pudo leer el certificado — {tls.get('error')}")
 
-    lineas, cat_ok, series_ok, huecos, total_puntos, cat_declarado = capturar()
+    # --- 21.8-b: la referencia, antes de pedirle nada a la fuente ---------
+    refs, nota = {}, None
+    try:
+        refs, nota = leer_referencia(cliente_r2(), os.getenv("R2_BUCKET") or BUCKET_DEFAULT,
+                                     datetime.now(timezone.utc))
+        if refs:
+            print(f"[bcra] referencia: {len(refs)} series · {nota}")
+        else:
+            nota = f"guardia de referencia APAGADA hoy: {nota}"
+            print(f"⚠ [bcra] {nota}")
+    except Exception as e:
+        nota = f"guardia de referencia APAGADA hoy: {type(e).__name__}: {e}"
+        print(f"⚠ [bcra] {nota}")
+
+    lineas, cat_ok, series_ok, huecos, total_puntos, cat_declarado, degradadas = capturar(refs)
 
     if cat_ok == 0 and series_ok == 0:
         print("✗ Fallo el catalogo Y todas las series. No hay nada que archivar.")
         return 1
 
     datos, sha, manifiesto = empaquetar(lineas, cat_ok, series_ok,
-                                        huecos, total_puntos, tls, cat_declarado)
+                                        huecos, total_puntos, tls, cat_declarado,
+                                        degradadas, nota)
     print(f"[bcra] catalogo {cat_ok} vars · series {series_ok}/{len(PRINCIPALES)} · "
-          f"{huecos} huecos · {total_puntos} puntos · {len(datos)/1024:.0f} KB gz")
+          f"{huecos} huecos · {degradadas} degradadas · {total_puntos} puntos · "
+          f"{len(datos)/1024:.0f} KB gz")
 
     try:
         clave, bucket = subir_a_r2(datos, sha, manifiesto)
@@ -485,6 +726,9 @@ def main():
     print(f"[bcra] sha256: {sha}")
     if huecos:
         print(f"⚠ {huecos} hueco(s) registrado(s). Revisar arriba cuales.")
+    if degradadas:
+        print(f"⚠ {degradadas} serie(s) DEGRADADA(S): la fuente devolvio menos de lo "
+              f"que declara su catalogo o de lo que tenia. Lo recibido quedo como evidencia aparte.")
     return 0
 
 
