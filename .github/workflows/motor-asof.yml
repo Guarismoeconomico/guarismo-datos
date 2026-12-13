@@ -53,12 +53,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
 
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - run: pip install boto3
+      # Dependencias fijadas por huella (punto 14 de la cola, 13-dic-2026): las
+      # mismas de motor-hoja. Si un paquete no coincide con su huella, pip frena
+      # y la corrida queda en rojo: no se toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
 
       - name: As-of del archivo (solo lectura)
         env:
