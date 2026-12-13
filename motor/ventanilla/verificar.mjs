@@ -33,12 +33,18 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-13c";
+export const VERSION = "ventanilla-2026-12-13d";
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
 export const EXPLORADORES = [
   { nombre: "Blockstream", base: "https://blockstream.info/api" },
   { nombre: "mempool.space", base: "https://mempool.space/api" },
 ];
+// Consulta 23.27-A (13-dic-2026): tiempo maximo de cada consulta afuera (el
+// repositorio publico y los exploradores). mempool.space tardo 52 segundos en
+// una consulta y la ventanilla quedo en "Comprobando…" sin decir nada. Pasado
+// este tiempo la consulta cuenta como "no se pudo consultar" (INCOMPLETA), que
+// es lo que es: nunca como una falla de la hoja. Testigo: RELOJEXPLORADOR.
+export const TIEMPO_MAXIMO_MS = 20000;
 // Prueba de trabajo minima de una cabecera de Bitcoin, en bits en cero. Los
 // bloques desde 2021 tienen mas de 76; un explorador (o un intermediario) que
 // inventa una cabecera no la puede fabricar.
@@ -652,6 +658,44 @@ export async function leerOts(otsBytes) {
   return { digest: bytesAHex(digest), atestaciones };
 }
 
+// Envuelve el fetch con el tiempo maximo. El reloj cubre tambien la lectura del
+// cuerpo (el corte llega por la misma señal). No se desengancha (unref) a
+// proposito: la prueba del 13-dic mostro que en Node, sin otra cosa viva, el
+// proceso terminaba antes de que el reloj cortara. cli.mjs sale con
+// process.exit, asi que un reloj que queda andando no demora el runner.
+// Un sitio que ya no respondio no se vuelve a esperar en la misma comprobacion:
+// el sello trae una atestacion por calendario (hasta 4 bloques), y la prueba
+// del 13-dic mostro que un explorador caido costaba 4 veces el tiempo maximo.
+function conTiempoMaximo(fetchFn, ms) {
+  if (!fetchFn || !(ms > 0) || typeof AbortController !== "function") return fetchFn;
+  const lentos = new Set();
+  return (url, init = {}) => {
+    let sitio = "";
+    try { sitio = new URL(url).host; } catch { /* se consulta igual */ }
+    if (sitio && lentos.has(sitio)) return Promise.reject(new Error("no respondió antes, en esta misma comprobación"));
+    const corte = new AbortController();
+    setTimeout(() => corte.abort(), ms);
+    const cortado = () => {
+      if (sitio) lentos.add(sitio);
+      return new Error(`no respondió en ${Math.round(ms / 1000)} segundos`);
+    };
+    return fetchFn(url, { ...init, signal: corte.signal }).then((r) => {
+      // Auditoria 12: el corte puede llegar mientras se lee el cuerpo. Se
+      // envuelven las dos lecturas que usa la ventanilla para que digan lo
+      // mismo que un corte antes de la respuesta, y marquen el sitio.
+      const leer = (k) => typeof r[k] !== "function" ? undefined : async () => {
+        try { return await r[k](); } catch (e) { throw corte.signal.aborted ? cortado() : e; }
+      };
+      return { ok: r.ok, status: r.status, text: leer("text"), arrayBuffer: leer("arrayBuffer") };
+    }, (e) => { throw corte.signal.aborted ? cortado() : e; });
+  };
+}
+
+// Un aviso de en que paso va la comprobacion. Nunca rompe la comprobacion.
+function avisar(op, texto) {
+  try { if (typeof op.avance === "function") op.avance(texto); } catch { /* solo es un aviso */ }
+}
+
 async function traer(fetchFn, url) {
   const r = await fetchFn(url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
   return r;
@@ -689,8 +733,9 @@ export async function trabajoDeCabecera(cab) {
 // viajan). Se pregunta a cada explorador por separado; la cabecera tiene que
 // ser la de ese hash y tener prueba de trabajo real.
 async function comprobarEnBloque(at, fetchFn, exploradores, powMinimo) {
-  const resultados = [];
-  for (const ex of exploradores) {
+  // 23.27-A: los exploradores se consultan a la vez; el orden del resultado es
+  // el de la lista, asi el texto no depende de cual contesta primero.
+  return Promise.all(exploradores.map(async (ex) => {
     try {
       const hash = await traerTexto(fetchFn, `${ex.base}/block-height/${at.altura}`);
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("respuesta rara");
@@ -702,13 +747,12 @@ async function comprobarEnBloque(at, fetchFn, exploradores, powMinimo) {
       if (ceros === null || ceros < powMinimo) throw new Error("la cabecera no tiene la prueba de trabajo de un bloque real");
       const raiz = cab.slice(36, 68);
       const t = cab[68] | (cab[69] << 8) | (cab[70] << 16) | (cab[71] * 2 ** 24);
-      resultados.push({ explorador: ex.nombre, ok: iguales(raiz, at.mensaje),
-                        bloque: hash, ms: t * 1000, hora_utc: new Date(t * 1000).toISOString() });
+      return { explorador: ex.nombre, ok: iguales(raiz, at.mensaje),
+               bloque: hash, ms: t * 1000, hora_utc: new Date(t * 1000).toISOString() };
     } catch (e) {
-      resultados.push({ explorador: ex.nombre, ok: null, error: String(e.message || e) });
+      return { explorador: ex.nombre, ok: null, error: String(e.message || e) };
     }
-  }
-  return resultados;
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -825,6 +869,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
     `${pasos.length} anclaje(s) · cabeza ${fin}`)) return;
 
   // 5. el sello publicado: lo que dice que el sello es DE GUARISMO
+  avisar(opciones, "Consultando el sello publicado en el repositorio público de Guarismo…");
   let publico = null;
   try {
     publico = await traerTexto(fetchFn, REPO_RAW + archivoSello);
@@ -882,6 +927,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
   let unSolo = null;
   const detalles = [];
   for (const at of btc) {
+    avisar(opciones, `Consultando el bloque ${at.altura} de Bitcoin en ${exploradores.map((x) => x.nombre).join(" y ")}…`);
     const res = await comprobarEnBloque(at, fetchFn, exploradores, powMinimo);
     detalles.push(`bloque ${at.altura}: ` + res.map((r) => `${r.explorador} ${r.ok === true ? "ok" : r.ok === false ? "NO" : r.error}`).join(", "));
     const oks = res.filter((r) => r.ok === true);
@@ -911,8 +957,8 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
   }
   control(controles, R, "bitcoin", "no_consultado",
     unSolo
-      ? `El sello figura en el bloque ${unSolo.at.altura} de Bitcoin según ${unSolo.ex}, pero no se pudo confirmar con el segundo explorador desde esta compu.`
-      : "No se pudo consultar ningún explorador de Bitcoin desde esta compu. La prueba está completa en el paquete; falta solo esa consulta.",
+      ? `El sello figura en el bloque ${unSolo.at.altura} de Bitcoin según ${unSolo.ex}, pero no se pudo confirmar con el segundo explorador desde este navegador.`
+      : "No se pudo consultar ningún explorador de Bitcoin desde este navegador. La prueba está completa en el paquete; falta solo esa consulta.",
     detalles.join(" · "));
 }
 
@@ -920,7 +966,9 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
 // trae el QR (si lo trae). Devuelve { veredicto, hoja, controles }.
 export async function verificarPaquete(paquete, opciones = {}) {
   const op = {
-    fetchFn: opciones.fetchFn || globalThis.fetch?.bind(globalThis),
+    fetchFn: conTiempoMaximo(opciones.fetchFn || globalThis.fetch?.bind(globalThis),
+      Number.isFinite(opciones.tiempoMaximoMs) ? opciones.tiempoMaximoMs : TIEMPO_MAXIMO_MS),
+    avance: opciones.avance,
     exploradores: opciones.exploradores || EXPLORADORES,
     powMinimo: Number.isInteger(opciones.powMinimoBits) ? opciones.powMinimoBits : POW_MINIMO_BITS,
   };
