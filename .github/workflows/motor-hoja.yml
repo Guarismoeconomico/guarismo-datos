@@ -12,8 +12,15 @@ name: Guarismo motor hoja (manual, solo lectura)
 # navegador. Si la ventanilla no la comprueba, no sale la hoja impresa
 # (motor/impresa.py: HTML para imprimir en A4, con el QR y el paquete
 # adentro), en los dos estilos hasta que Ale elija (archivo y tabla).
-# Adjunta asof.json, hoja.json, hoja.json.sha256, paquete.json,
-# hoja-archivo.html y hoja-tabla.html.
+# UN ADJUNTO POR CORRIDA, nunca los dos. Si la corrida sale bien: "hoja-<corrida>"
+# con asof.json, hoja.json, hoja.json.sha256, paquete.json, hoja-archivo.html y
+# hoja-tabla.html. Si sale en rojo (o se cancela): solo "diagnostico-<corrida>"
+# con el asof.json, si llego a armarse, para ver por que no salio. NO adjunta
+# la hoja ni el paquete. Si ves "diagnostico-", esa corrida no entrega nada.
+#
+# DEPENDENCIAS FIJADAS POR HUELLA (motor/requirements.txt): boto3, sus
+# dependencias y segno. Si una huella no da, pip frena antes de que el job
+# reciba las credenciales de R2.
 #
 # SOLO LECTURA: lleva solo las credenciales R2_* que el as-of ya usa para
 # leer. NO lleva SUPABASE_*. No escribe en R2, ni en Supabase, ni en el repo.
@@ -21,6 +28,9 @@ name: Guarismo motor hoja (manual, solo lectura)
 # (enero, con SI explicito), y es lo unico que va a escribir.
 #
 # QUE MIRAR EN EL LOG
+#   · Las dependencias: "Successfully installed" con las 8 versiones de
+#     motor/requirements.txt. "THESE PACKAGES DO NOT MATCH THE HASHES": no se
+#     toca la huella para que pase; se averigua que cambio (ver requirements.txt).
 #   · El paso del as-of: lo mismo que motor-asof (VALOR / HUECO / ...).
 #   · El paso de la hoja: el texto de plantilla y "sha256 de la hoja".
 #   · Dos corridas con los mismos parametros Y EL MISMO ARCHIVO dan el MISMO
@@ -82,7 +92,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install boto3
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
 
       - name: As-of del archivo (solo lectura)
         env:
@@ -117,8 +128,6 @@ jobs:
 
       - name: Hoja impresa (sin credenciales)
         run: |
-          printf 'segno==1.6.6 --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7\n' > "$RUNNER_TEMP/segno.txt"
-          pip install --require-hashes -r "$RUNNER_TEMP/segno.txt"
           # Dos estilos hasta que Ale elija uno (13-dic): misma hoja, mismos controles.
           python motor/impresa.py --hoja=hoja.json --asof=asof.json --paquete=paquete.json --estilo=archivo --salida=hoja-archivo.html
           python motor/impresa.py --hoja=hoja.json --asof=asof.json --paquete=paquete.json --estilo=tabla --salida=hoja-tabla.html
@@ -134,8 +143,16 @@ jobs:
             fi
           done
 
-      - name: Adjuntar la hoja a la corrida
-        if: always()
+      - name: Adjuntar el diagnostico (solo si la corrida sale en rojo o se cancela)
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diagnostico-${{ github.run_id }}
+          path: asof.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Adjuntar la hoja a la corrida (solo si todo salio bien)
         uses: actions/upload-artifact@v6
         with:
           name: hoja-${{ github.run_id }}
@@ -147,4 +164,4 @@ jobs:
             hoja-archivo.html
             hoja-tabla.html
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
