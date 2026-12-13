@@ -1,10 +1,14 @@
 name: Guarismo motor hoja (manual, solo lectura)
 
-# PIEZA 4 DEL MOTOR: la hoja canonica (consulta 21.9-A). MANUAL, sin reloj.
+# PIEZAS 4 Y 5 DEL MOTOR: la hoja canonica (21.9-A) y su paquete de prueba,
+# comprobado por la ventanilla (23.19-A). MANUAL, sin reloj.
 #
-# Corre el as-of (motor/asof.py, piezas 2 y 3) y con su resultado arma la
-# hoja canonica (motor/hoja.py): el JSON que se comprueba, con su sha256 en
-# un archivo aparte. Adjunta asof.json, hoja.json y hoja.json.sha256.
+# Corre el as-of (motor/asof.py, piezas 2 y 3), arma la hoja canonica
+# (motor/hoja.py), arma el paquete de prueba (motor/paquete.py: el archivo
+# capturado, los anclajes, la cadena y el sello con su .ots) y lo comprueba
+# con la ventanilla (motor/ventanilla/cli.mjs, el MISMO codigo que la pagina),
+# consultando el repo publico y dos exploradores de Bitcoin como lo haria un
+# navegador. Adjunta asof.json, hoja.json, hoja.json.sha256 y paquete.json.
 #
 # SOLO LECTURA: lleva solo las credenciales R2_* que el as-of ya usa para
 # leer. NO lleva SUPABASE_*. No escribe en R2, ni en Supabase, ni en el repo.
@@ -18,6 +22,10 @@ name: Guarismo motor hoja (manual, solo lectura)
 #     sha256 de la hoja. Si entre las dos corridas se sello una captura, o
 #     aparecio una captura cercana nueva, la hoja cambia (y dice por que).
 #   · "✗ no sale ninguna hoja": el asof.json no cerro. No se entrega nada.
+#   · El paso del paquete: cada captura con "la cadena cierra con la cabeza
+#     boveda". "✗ no sale paquete": algo no cierra. No se entrega nada.
+#   · La ventanilla: "VEREDICTO: COMPROBADA" (o PENDIENTE si el sello de esa
+#     noche todavia espera Bitcoin). NO_COMPROBADA pone la corrida en rojo.
 #
 # OJO, REPO PUBLICO: el log y los adjuntos de esta corrida los puede ver
 # cualquiera. Sirve para la demo y para el laboratorio; NO para la hoja de un
@@ -81,6 +89,19 @@ jobs:
       - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
         run: sha256sum -c hoja.json.sha256
 
+      - name: Paquete de prueba (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python motor/paquete.py --hoja=hoja.json --salida=paquete.json
+
+      - name: Ventanilla (comprueba el paquete, sin credenciales)
+        run: |
+          node --version
+          node motor/ventanilla/cli.mjs paquete.json "$(cut -d' ' -f1 hoja.json.sha256)"
+
       - name: Adjuntar la hoja a la corrida
         if: always()
         uses: actions/upload-artifact@v6
@@ -90,5 +111,6 @@ jobs:
             asof.json
             hoja.json
             hoja.json.sha256
+            paquete.json
           retention-days: 30
           if-no-files-found: warn
