@@ -221,12 +221,25 @@ function mostrar(r) {
     parrafo(`[${c.rotulo} · ${c.nombre} · ${c.estado}] ${c.detalle}`)));
 }
 
-async function comprobar(paquete, sha) {
+// Auditoria 7: cada busqueda (QR, huella escrita, paquete soltado) tiene su
+// turno. Una respuesta que llega tarde, de una busqueda anterior, no pisa lo
+// que se ve; y al empezar una busqueda nueva se oculta la hoja de la anterior
+// (antes quedaba a la vista debajo de "No encontramos la prueba de esta hoja").
+let turno = 0;
+function nuevaBusqueda() {
+  turno += 1;
+  $("hoja").hidden = true;
+  $("controles").hidden = true;
+  return turno;
+}
+
+async function comprobar(paquete, sha, mio = nuevaBusqueda()) {
   estado("ESPERA", "⏳", "Comprobando…", "Se recalcula todo en esta compu. Puede tardar unos segundos.");
   try {
-    mostrar(await verificarPaquete(paquete, { shaEsperado: sha }));
+    const r = await verificarPaquete(paquete, { shaEsperado: sha });
+    if (mio === turno) mostrar(r);
   } catch (e) {
-    estado("NO_COMPROBADA", "❌", "No se pudo comprobar", String(e && e.message || e));
+    if (mio === turno) estado("NO_COMPROBADA", "❌", "No se pudo comprobar", String(e && e.message || e));
   }
 }
 
@@ -236,22 +249,28 @@ async function comprobar(paquete, sha) {
 // dice "Sin el QR, se puede entrar a guarismo.com.ar/verificar y escribir la
 // huella"). Se acepta como se imprime: en bloques de 8 con espacios, con
 // mayusculas, o pegada en la direccion con %20.
+// Tambien se puede pegar la direccion entera del QR (lo que va despues de "#").
 function huellaDe(texto) {
-  let t = String(texto || "").replace(/^#/, "");
+  let t = String(texto || "").replace(/^[^#]*#/, "");
   try { t = decodeURIComponent(t); } catch { /* se usa tal cual */ }
   t = t.replace(/[\s\u00a0\u200b-]/g, "");
   return /^[0-9a-f]{64}$/i.test(t) ? t.toLowerCase() : null;
 }
 async function inicio(sha) {
+  const mio = nuevaBusqueda();
   if (!sha) {
     estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
     return;
   }
   try {
     const r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" });
+    if (mio !== turno) return;
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    await comprobar(await r.json(), sha);
+    const paquete = await r.json();
+    if (mio !== turno) return;
+    await comprobar(paquete, sha, mio);
   } catch (e) {
+    if (mio !== turno) return;
     estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
       "La huella buscada es " + sha + ". Si se tiene el paquete de prueba, se puede comprobar más abajo.");
   }
@@ -277,8 +296,9 @@ async function leerArchivo(f) {
 $("archivo").addEventListener("change", async () => {
   const f = $("archivo").files[0];
   if (!f) return;
-  try { await comprobar(await leerArchivo(f), null); }
-  catch (err) { estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
+  const mio = nuevaBusqueda();
+  try { await comprobar(await leerArchivo(f), null, mio); }
+  catch (err) { if (mio === turno) estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
 });
 zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); });
 zona.addEventListener("dragleave", () => zona.classList.remove("encima"));
@@ -287,8 +307,9 @@ zona.addEventListener("drop", async (e) => {
   zona.classList.remove("encima");
   const f = e.dataTransfer.files[0];
   if (!f) return;
-  try { await comprobar(await leerArchivo(f), null); }
-  catch (err) { estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
+  const mio = nuevaBusqueda();
+  try { await comprobar(await leerArchivo(f), null, mio); }
+  catch (err) { if (mio === turno) estado("NO_COMPROBADA", "❌", "Ese archivo no es un paquete de Guarismo", String(err.message || err)); }
 });
 inicio(huellaDe(location.hash));
 </script>
