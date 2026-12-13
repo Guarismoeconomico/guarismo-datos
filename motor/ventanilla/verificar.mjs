@@ -33,7 +33,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-13b";
+export const VERSION = "ventanilla-2026-12-13c";
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
 export const EXPLORADORES = [
   { nombre: "Blockstream", base: "https://blockstream.info/api" },
@@ -868,7 +868,11 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
     control(controles, R, "bitcoin", "falla", "El .ots NO prueba este archivo de sello.", `.ots ${leido.digest} · sello ${digestSello}`);
     return;
   }
-  const btc = leido.atestaciones.filter((a) => a.tag === TAG_BITCOIN);
+  // Auditoria 6: la atestacion del bloque MAS VIEJO primero (un .ots trae una
+  // por calendario: el sello 2026-10-21 trae 972434, 972423, 972410 y 972412,
+  // en ese orden). "Existia el ..." vale desde el primer bloque que lo prueba,
+  // y asi la fecha informada no depende del orden de los calendarios.
+  const btc = leido.atestaciones.filter((a) => a.tag === TAG_BITCOIN).sort((a, b) => a.altura - b.altura);
   if (!btc.length) {
     control(controles, R, "bitcoin", "pendiente",
       "El sello todavía espera su confirmación en Bitcoin, que suele tardar unas horas. Se puede volver a comprobar más tarde.",
@@ -898,7 +902,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
       // de la captura lo respalda la hora de subida a R2 (control "hora").
       if (oks[0].ms - captura.ms > DIAS_GENESIS_MS) {
         control(controles, R, "genesis", "info",
-          `Bitcoin prueba que el archivo existía el ${fechaLarga(oks[0].hora_utc)}. La fecha de la captura, anterior, la registró el almacenamiento al recibir el archivo.`,
+          `Bitcoin prueba que el archivo ya existía el ${fechaLarga(oks[0].hora_utc)} (fecha UTC). La fecha de la captura, anterior, la registró el servicio de almacenamiento al recibir el archivo; esa fecha no la prueba Bitcoin.`,
           `captura ${captura.utc} · bloque ${oks[0].hora_utc}`);
       }
       return;
@@ -949,7 +953,7 @@ export async function verificarPaquete(paquete, opciones = {}) {
       // la haya emitido Guarismo lo confirma su numero de registro (pieza 7).
       if (!esperado) {
         control(controles, "hoja", "emision", "info",
-          "Se comprobaron los datos de la hoja. Que la haya emitido Guarismo se confirma con su número de registro.");
+          "Se comprobaron los datos de la hoja. Con el paquete solo no se puede saber si esta hoja la entregó Guarismo.");
       }
       for (const cap of esperada.capturas) {
         if (RESULTADOS_SIN.has(cap.resultado)) {
