@@ -8,7 +8,7 @@ name: Guarismo motor hoja (manual, solo lectura)
 # (motor/hoja.py), arma el paquete de prueba (motor/paquete.py: el archivo
 # capturado, los anclajes, la cadena y el sello con su .ots) y lo comprueba
 # con la ventanilla (motor/ventanilla/cli.mjs, el MISMO codigo que la pagina),
-# consultando el repo publico y dos exploradores de Bitcoin como lo haria un
+# consultando el repo publico y tres exploradores de Bitcoin como lo haria un
 # navegador. Si la ventanilla no la comprueba, no sale la hoja impresa
 # (motor/impresa.py: HTML para imprimir en A4, con el QR y el paquete
 # adentro), en los dos estilos hasta que Ale elija (archivo y tabla).
@@ -142,6 +142,36 @@ jobs:
               echo "::warning::No responde $URL : el QR de esta hoja impresa todavia no lleva a su prueba. No entregar la impresa hasta que responda."
             fi
           done
+
+      - name: ¿La ventanilla publicada es la de este commit? (aviso, no frena; sin credenciales)
+        run: |
+          # Punto 15 de la cola (13-dic-2026, M7 de la auditoria 9): las dos copias
+          # de la ventanilla (motor/ventanilla/ en este repo y public/verificar/ en
+          # app) tienen que ser iguales. Hoy se cambiaron tres veces a mano.
+          BASE="${VENTANILLA_URL:-https://guarismo.com.ar/verificar/}"
+          ok=1
+          for F in index.html verificar.mjs; do
+            URL="$BASE"; [ "$F" = "verificar.mjs" ] && URL="${BASE}verificar.mjs"
+            LOCAL="$(sha256sum "motor/ventanilla/$F" | cut -d' ' -f1)"
+            if ! curl -fsSL --max-time 20 -D cab.txt -o publicado.bin "${URL}?cb=${GITHUB_RUN_ID:-0}"; then
+              echo "::warning::No responde $URL"; ok=0; continue
+            fi
+            PUB="$(sha256sum publicado.bin | cut -d' ' -f1)"
+            if [ "$PUB" = "$LOCAL" ]; then
+              echo "✓ $F publicado = repo (${LOCAL:0:12})"
+            else
+              echo "::warning::$F publicado ${PUB:0:12} ≠ repo ${LOCAL:0:12}: la ventanilla de guarismo.com.ar no es la de este commit."; ok=0
+            fi
+            if [ "$F" = "verificar.mjs" ]; then
+              CT="$(grep -i '^content-type:' cab.txt | tail -n 1 | tr -d '\r' || true)"
+              case "$CT" in
+                *javascript*) echo "✓ $CT" ;;
+                *) echo "::warning::verificar.mjs se sirve como '${CT}': tiene que ser JavaScript, si no el navegador no lo carga."; ok=0 ;;
+              esac
+            fi
+          done
+          rm -f cab.txt publicado.bin
+          if [ "$ok" = 1 ]; then echo "✓ la ventanilla publicada es la de este commit"; fi
 
       - name: Adjuntar el diagnostico (solo si la corrida sale en rojo o se cancela)
         if: failure() || cancelled()
