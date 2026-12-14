@@ -993,53 +993,142 @@ def historicos():
     return out
 
 
-# --- Calendario económico (auto-generado del patrón mensual habitual) ---------
-# Se genera solo cada día → nunca queda viejo, cero mantenimiento. Las fechas son
-# ESTIMADAS (patrón de difusión habitual); la app las marca como tales. El día
-# exacto se confirma contra el cronograma oficial de cada organismo.
-# (día_habitual, título, organismo, ★destacado, lag_meses_del_dato | None, importancia 1-3)
-CAL_PATRON = [
-    (6,  "REM · Expectativas de mercado",            "BCRA",     False, None, 2),
-    (14, "IPC · Inflación",                           "INDEC",    True,  1,    3),
-    (14, "Canasta básica y línea de pobreza",         "INDEC",    False, 1,    3),
-    (15, "Licitación del Tesoro",                     "Finanzas", False, None, 2),
-    (15, "Uso de capacidad instalada",                "INDEC",    False, 2,    1),
-    (17, "Precios mayoristas y costo de construcción","INDEC",    False, 1,    1),
-    (20, "Comercio exterior",                         "INDEC",    False, 2,    2),
-    (20, "Salarios",                                  "INDEC",    False, 2,    1),
-    (22, "EMAE · Actividad económica",                "INDEC",    False, 2,    2),
-    (26, "Industria y construcción",                  "INDEC",    False, 2,    2),
+# --- Calendario económico: el calendario de difusión OFICIAL del INDEC (23.47-A) ----
+# Antes (hasta el 14-dic-2026) las fechas salían de un patrón fijo ("el IPC sale el
+# 14", "el EMAE el 22") y la app las mostraba como "fecha estimada". Comparado ese
+# día con el calendario del INDEC: 6 de 7 publicaciones de diciembre tenían otra
+# fecha (el IPC de noviembre figuraba para el 14 y sale el 15; "Industria y
+# construcción de octubre" figuraba para el 28 y había salido el 9).
+#
+# Ahora se lee la página del calendario del INDEC (https://www.indec.gob.ar/Calendario/Fecha/0,
+# la que abre el menú "Calendario de difusión" de indec.gob.ar). Esa página trae,
+# en la variable CalendarJson, todas las publicaciones con fecha y hora. Coincide
+# con el PDF del semestre (calendario_2sem2026.pdf, "Actualizado al 1/10/2026").
+# Cada evento sale con conf=True ("fecha oficial") y el título tal cual lo escribe
+# el INDEC. Se toman solo las publicaciones de la lista de abajo.
+#
+# 🔒 La página trae también datos personales de quien cargó cada evento (DNI y
+# nombre). Por eso la respuesta NO se registra como crudo (no pasa por get()) y de
+# cada evento se copian solo la fecha, la hora y el título.
+#
+# Las fechas del REM (BCRA) y de las licitaciones (Finanzas) se dejaron de mostrar:
+# hasta tener su calendario oficial, no se publica una fecha que no se puede verificar.
+INDEC_CALENDARIO = "https://www.indec.gob.ar/Calendario/Fecha/0"
+# (patrón sobre el título oficial, importancia 1-3, ★destacado). Gana el primero que coincide.
+CAL_INDEC = [
+    (r"precios al consumidor \(IPC\)",                    3, True),
+    (r"canasta b[aá]sica alimentaria",                    3, False),
+    (r"Informe de avance del nivel de actividad",         3, False),
+    (r"Estimador mensual de actividad econ[oó]mica",      2, False),
+    (r"Intercambio comercial argentino",                  2, False),
+    (r"Balanza de pagos",                                 2, False),
+    (r"Mercado de trabajo\. Tasas",                       2, False),
+    (r"producci[oó]n industrial manufacturero",           2, False),
+    (r"coyuntura de la actividad de la construcci[oó]n",  2, False),
+    (r"[IÍ]ndice de salarios",                            1, False),
+    (r"costo de la construcci[oó]n \(ICC\)",              1, False),
+    (r"precios mayoristas \(SIPM\)",                      1, False),
+    (r"capacidad instalada en la industria",              1, False),
 ]
 
-def calendario(meses=2, cap=14):
-    hoy = dt.date.today()
-    ev = []
-    for k in range(meses + 1):
-        y = hoy.year + (hoy.month - 1 + k) // 12
-        mo = (hoy.month - 1 + k) % 12 + 1
-        for dia, titulo, org, star, lag, imp in CAL_PATRON:
-            try:
-                fecha = dt.date(y, mo, dia)
-            except ValueError:
-                continue
-            if fecha.weekday() == 5:   fecha += dt.timedelta(days=2)   # sáb → lun
-            elif fecha.weekday() == 6: fecha += dt.timedelta(days=1)   # dom → lun
-            if fecha < hoy:
-                continue
-            if lag is None:
-                t = titulo
-            else:
-                rm = (mo - 1 - lag) % 12 + 1
-                t = f"{titulo} de {_MES_NOM[rm - 1]}"
-            ev.append({"f": fecha.isoformat(), "t": t, "s": org,
-                       "star": bool(star), "conf": False, "imp": imp})
-    ev.sort(key=lambda e: (e["f"], not e["star"]))
-    seen, out = set(), []
-    for e in ev:
-        kk = (e["f"], e["t"])
-        if kk not in seen:
-            seen.add(kk); out.append(e)
-    return out[:cap]
+
+_CAL_VAR = None   # se compila al primer uso (el conector no importa re a nivel de módulo)
+_JS_ESC = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+
+
+def _js_literal(html_txt):
+    """El string JS de `var CalendarJson = '...'`, crudo y decodificado como lo
+    lee el navegador (escapes de barra, comillas, saltos, u+4 hex y x+2 hex).
+    (None, None) si no está."""
+    import re
+    global _CAL_VAR
+    if _CAL_VAR is None:
+        _CAL_VAR = re.compile(r"\bvar\s+CalendarJson\s*=\s*'")
+    m = _CAL_VAR.search(html_txt)
+    if not m:
+        return None, None
+    out, k, n = [], m.end(), len(html_txt)
+    ini = k
+    while k < n:
+        c = html_txt[k]
+        if c == "'":
+            return html_txt[ini:k], "".join(out)
+        if c == "\\" and k + 1 < n:
+            d = html_txt[k + 1]
+            if d == "u" and re.fullmatch(r"[0-9a-fA-F]{4}", html_txt[k + 2:k + 6]):
+                out.append(chr(int(html_txt[k + 2:k + 6], 16))); k += 6; continue
+            if d == "x" and re.fullmatch(r"[0-9a-fA-F]{2}", html_txt[k + 2:k + 4]):
+                out.append(chr(int(html_txt[k + 2:k + 4], 16))); k += 4; continue
+            if d in "\r\n":                       # continuación de línea
+                k += 2 + (d == "\r" and html_txt[k + 2:k + 3] == "\n"); continue
+            out.append(_JS_ESC.get(d, d)); k += 2; continue
+        if c in "\r\n":
+            return None, None                     # string JS sin cerrar en la línea
+        out.append(c); k += 1
+    return None, None
+
+
+def _calendar_json(html_txt):
+    """La lista de eventos de la página del INDEC, o None. Primero como la lee el
+    navegador; si eso no es JSON válido, el texto crudo con la comilla simple
+    escapada devuelta a comilla simple."""
+    import re
+    crudo, decod = _js_literal(html_txt)
+    if crudo is None:
+        return None
+    for cand in (decod, crudo.replace("\\'", "'")):
+        try:
+            datos = json.loads(cand, strict=False)
+        except ValueError:
+            continue
+        if (isinstance(datos, list) and datos and all(isinstance(e, dict) for e in datos)
+                and not any(re.search(r'\\[u"\\/]', str(e.get("titulo_espaniol", ""))) for e in datos)):
+            return datos
+    return None
+
+
+def calendario(dias=60, cap=25):
+    import re, html
+    hoy = _ahora_ar().date()
+    hasta = hoy + dt.timedelta(days=dias)
+    r = requests.get(INDEC_CALENDARIO, headers=UA, timeout=TIMEOUT)
+    r.raise_for_status()                               # a propósito, sin _registrar_crudo
+    datos = _calendar_json(r.text)
+    if not datos:
+        raise ValueError("la página del INDEC no trajo el calendario (CalendarJson)")
+    ev, vistos, hay_ipc = [], set(), False
+    for e in datos:
+        if not isinstance(e, dict) or e.get("publicado") == 0:
+            continue
+        titulo = " ".join(html.unescape(str(e.get("titulo_espaniol") or "")).split())
+        fp = str(e.get("fechaPublicacion") or "")
+        if not titulo or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", fp):
+            continue
+        try:
+            f = dt.date.fromisoformat(fp[:10])
+        except ValueError:
+            continue
+        if not (hoy <= f <= hasta):
+            continue
+        for patron, imp, star in CAL_INDEC:
+            if re.search(patron, titulo, re.IGNORECASE):
+                hay_ipc = hay_ipc or star
+                if (fp[:10], titulo) not in vistos:
+                    vistos.add((fp[:10], titulo))
+                    item = {"f": fp[:10], "t": titulo, "s": "INDEC", "star": star,
+                            "conf": True, "imp": imp, "fuente": "Calendario de difusión del INDEC"}
+                    # la hora, solo si los dos campos del INDEC dicen lo mismo
+                    hora = re.sub(r"\D", "", str(e.get("hora") or ""))
+                    if len(hora) == 4 and fp[11:16] == f"{hora[:2]}:{hora[2:]}":
+                        item["h"] = fp[11:16]
+                    ev.append(item)
+                break
+    # El IPC sale todos los meses: si en 60 días no aparece, los títulos cambiaron
+    # y la lista estaría incompleta sin que nadie lo note. Mejor no mostrarla.
+    if not hay_ipc:
+        raise ValueError("el calendario del INDEC no trae el IPC en 60 días: ¿cambiaron los títulos?")
+    ev.sort(key=lambda x: (x["f"], not x["star"], -x["imp"]))
+    return ev[:cap]
 
 
 # ===========================================================================
@@ -1433,7 +1522,7 @@ def main():
         if isinstance(mens_raw, list) and mens_raw:
             r["oficial"]["ipc_mensual"] = ipc_mensual(mens_raw)   # para las calculadoras
         r["oficial"]["uva_mensual"] = bloque("UVA mensual (BCRA)", uva_mensual)  # calc UVA real
-        r["oficial"]["calendario"] = bloque("calendario (estimado)", calendario)
+        r["oficial"]["calendario"] = bloque("calendario (INDEC)", calendario)
         r["oficial"]["infl_serie"] = bloque("serie inflación (INDEC+REM)",
                                             lambda: build_infl_serie(rem_data, mens_raw))
         r["oficial"]["dolar_serie"] = bloque("serie dólar (nivel+REM)",
