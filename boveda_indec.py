@@ -131,6 +131,25 @@ EL IPC SE SACO LA FECHA DEL NOMBRE — 21-nov-2026 (consulta 23.6 -> A)
     del cuadro no esta en la boveda. Los datos del IPC si: vienen por los csv
     de URL fija. Testigo: SINFECHA.
 
+EL ICC GENERAL — 13-dic-2026 (punto 9 de la cola, consulta 23.33)
+    Hasta hoy del ICC entraban el cuadro del articulo 15 (icc_op_art15) y la
+    metodologia. Faltaba el indice general con sus capitulos (materiales,
+    mano de obra, gastos generales) y la apertura por item de obra: el
+    insumo de las redeterminaciones y el dato que el INDEC declara
+    provisorio todos los meses. Reconocimiento del 13-dic desde el
+    navegador, sobre la pagina del INDEC Nivel4-Tema-3-5-33 (de ahi salen
+    las URLs; ninguna se armo):
+      - VERIFICADO: los siete archivos tienen nombre fijo y Last-Modified
+        del 17-nov-2026, el dia del ICC de octubre. El rotulo de la pagina
+        dice "noviembre de 2015 a octubre de 2026".
+      - INFERIDO, de un solo caso: que el INDEC los pisa con cada ICC. El de
+        noviembre sale el 17-dic-2026 (calendario del 2do semestre): si es
+        asi, la version de octubre desaparece ese dia a las 16. Por eso este
+        cambio corre antes, en la diaria del 15-dic.
+      - NO entra "como_usar_indice_precios_2022.pdf": es una guia de uso,
+        no una metodologia (Last-Modified 29-oct-2025).
+    Testigo: CAPITULOSICC.
+
 LA BALANZA DE PAGOS COMPLETA — 13-dic-2026 (consulta 23.29 -> A, paso 1)
     Hasta hoy solo entraba bdp_servicios_pais. Reconocimiento del 13-dic
     desde el navegador, sobre la pagina del INDEC Nivel4-Tema-3-35-45 (de
@@ -533,6 +552,58 @@ ARCHIVOS = {
                 "14-ago-2026. En la web el INDEC lo sirve detras de "
                 "bajarCuadroEstadistico.asp?idc=<hash>, con un idc que ROTA en cada "
                 "render; esta URL plana es el mismo objeto y no rota.",
+    },
+
+    # ICC general, capitulos e items (consulta 23.33, 13-dic-2026). Patron (a):
+    # nombre fijo, el INDEC los reescribe con cada ICC. Las URLs y los rotulos
+    # salen de la pagina Nivel4-Tema-3-5-33. Como en el IPC, entran el cuadro
+    # (xls), las series (csv) y los metadatos (un cambio ahi es un cambio de
+    # definicion).
+    "icc_cuadros": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/icc_variaciones_indices_2016.xls",
+        "ext": "xls",
+        "desc": "ICC. Indices y variaciones del nivel general y capitulos (rotulo de la "
+                "pagina del INDEC al 13-dic-2026: noviembre de 2015 a octubre de 2026). "
+                "Nombre fijo.",
+    },
+    "icc_cuadros_item": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/icc_variaciones_indices_item_2016.xls",
+        "ext": "xls",
+        "desc": "ICC. Indices y variaciones del indice por item de obra (rotulo de la "
+                "pagina al 13-dic-2026: noviembre de 2015 a octubre de 2026). Nombre fijo.",
+    },
+    "icc_serie_indices": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/indice_icc_general_capitulos.csv",
+        "ext": "csv",
+        "desc": "ICC. Serie del indice, nivel general y capitulos, formato csv (rotulo de "
+                "la pagina al 13-dic-2026: enero de 2022 a octubre de 2026). Nombre fijo.",
+    },
+    "icc_serie_variaciones": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/indice_icc_variacion_general_capitulos.csv",
+        "ext": "csv",
+        "desc": "ICC. Serie de las variaciones, nivel general y capitulos, formato csv "
+                "(rotulo de la pagina al 13-dic-2026: noviembre de 2015 a octubre de "
+                "2026). Nombre fijo.",
+    },
+    "icc_serie_item_indices": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/indice_icc_item_obra.csv",
+        "ext": "csv",
+        "desc": "ICC. Serie del indice por item de obra, formato csv (rotulo de la "
+                "pagina al 13-dic-2026: enero de 2022 a octubre de 2026). Nombre fijo.",
+    },
+    "icc_serie_item_variaciones": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/indice_icc_variacion_item_obra.csv",
+        "ext": "csv",
+        "desc": "ICC. Serie de las variaciones por item de obra, formato csv (rotulo de "
+                "la pagina al 13-dic-2026: noviembre de 2015 a octubre de 2026). "
+                "Nombre fijo.",
+    },
+    "icc_serie_metadatos": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/metadatos_series_icc.txt",
+        "ext": "txt",
+        "desc": "ICC. Metadatos de las series del indice del costo de la construccion en "
+                "el Gran Buenos Aires, base 1993. Un cambio aca es un cambio de "
+                "definicion. Nombre fijo.",
     },
 
     # --- Tier 2: salarios -------------------------------------------------
