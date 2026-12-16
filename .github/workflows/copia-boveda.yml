@@ -5,6 +5,9 @@ name: Guarismo segunda copia (boveda a Backblaze B2)
 # El seco tambien dice hasta donde llega la clave de Backblaze, y frena si
 # alcanza a otro bucket ademas del de la copia.
 # Arranca en seco: para copiar de verdad hay que elegir "copiar".
+# primera-en-seco y primera-copia son solo para el estreno, o si la primera
+# copia se corta: no avisan que falta todo. La segunda, ademas, baja despues
+# cada archivo de la copia y lo compara. Nunca van con el reloj.
 # EL RELOJ va a ser cron-job.org, como en todos. Sin schedule hasta que la
 # primera copia y el simulacro de recuperacion esten verificados.
 
@@ -12,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: "seco (no escribe) · copiar · copiar-y-probar-todo"
+        description: "seco (no escribe) · copiar · copiar-y-probar-todo · las dos de la primera copia"
         required: true
         default: "seco"
         type: choice
-        options: [seco, copiar, copiar-y-probar-todo]
+        options: [seco, copiar, copiar-y-probar-todo, primera-en-seco, primera-copia]
 
 permissions:
   contents: read
@@ -57,5 +60,7 @@ jobs:
             seco)                 python copiar_boveda.py --seco ;;
             copiar)               python copiar_boveda.py ;;
             copiar-y-probar-todo) python copiar_boveda.py --todo ;;
+            primera-en-seco)      python copiar_boveda.py --seco --primera ;;
+            primera-copia)        python copiar_boveda.py --todo --primera ;;
             *) echo "modo desconocido"; exit 2 ;;
           esac
