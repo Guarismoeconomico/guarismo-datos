@@ -1,0 +1,61 @@
+name: Guarismo segunda copia (boveda a Backblaze B2)
+
+# Copia a otro proveedor lo que la boveda guarda en R2 (consulta 23.59-A).
+# NO borra nada y NO escribe en R2. Ver copiar_boveda.py.
+# El seco tambien dice hasta donde llega la clave de Backblaze, y frena si
+# alcanza a otro bucket ademas del de la copia.
+# Arranca en seco: para copiar de verdad hay que elegir "copiar".
+# EL RELOJ va a ser cron-job.org, como en todos. Sin schedule hasta que la
+# primera copia y el simulacro de recuperacion esten verificados.
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "seco (no escribe) · copiar · copiar-y-probar-todo"
+        required: true
+        default: "seco"
+        type: choice
+        options: [seco, copiar, copiar-y-probar-todo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copia-boveda
+  cancel-in-progress: false
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Segunda copia de la boveda
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          B2_ENDPOINT: s3.eu-central-003.backblazeb2.com
+          B2_KEY_ID: ${{ secrets.BACKBLAZE_ACCESS_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.BACKBLAZE_SECRET_ACCESS_KEY }}
+          B2_BUCKET: guarismo-boveda-copia
+          MODO: ${{ inputs.modo }}
+        run: |
+          case "$MODO" in
+            seco)                 python copiar_boveda.py --seco ;;
+            copiar)               python copiar_boveda.py ;;
+            copiar-y-probar-todo) python copiar_boveda.py --todo ;;
+            *) echo "modo desconocido"; exit 2 ;;
+          esac
