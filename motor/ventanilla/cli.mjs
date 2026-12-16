@@ -1,6 +1,6 @@
 // motor/ventanilla/cli.mjs — la ventanilla por linea de comandos (Node 18+).
 // La usa el workflow motor-hoja para comprobar el paquete con el MISMO codigo
-// que la pagina. Consulta la red como un navegador: el repo publico y dos
+// que la pagina. Consulta la red como un navegador: el repo publico y tres
 // exploradores de Bitcoin.
 //
 //   node motor/ventanilla/cli.mjs paquete.json [sha256-de-la-hoja]
