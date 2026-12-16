@@ -72,6 +72,20 @@ FALLA RUIDOSO
     capturas, o si el veredicto o la huella no cierran con el as-of:
     ErrorHoja, codigo 1, y no sale ninguna hoja. Nunca adivina.
 
+LAS SERIES DEL EXCEL DEL INDEC (23.67-A y 23.68-A, 16-dic-2026)
+    Las series indec_* tienen su propia plantilla (PLANTILLA_INDEC); la de
+    datos.gob no cambia, y sus hojas dan el mismo sha256 que antes.
+    Cada captura se apoya en dos objetos: la planilla guardada y el registro
+    de la descarga de ese dia (el manifiesto). La hoja lleva los dos, con su
+    sello cada uno, y lo dice en el texto. Ademas de los controles de siempre:
+      · la direccion de la descarga es exactamente la conocida
+      · "la guardo en esta captura" solo si el manifiesto lo dice Y el nombre
+        de la planilla es de esa misma corrida; si una dice si y la otra no,
+        ErrorHoja
+      · el sello de la captura es el mas tardio de los dos, o ninguno si a
+        cualquiera le falta
+      · sin valores vacios: el lector no deja pasar una planilla asi
+
 USO
     python motor/hoja.py --entrada=asof.json --salida=hoja.json
 
@@ -99,6 +113,7 @@ ESQUEMA = "guarismo.hoja/1"
 # Cambia con CADA cambio de texto: el mismo asof.json con otra plantilla da
 # otra hoja, y el campo lo tiene que decir.
 PLANTILLA = "plantilla-2026-12-13d"
+PLANTILLA_INDEC = "plantilla-indec-2026-12-16a"     # series del Excel del INDEC
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre")
@@ -112,7 +127,27 @@ ORIGENES = {
                          "sitio": "un sitio que reúne series de varios organismos",
                          "corto": "datos.gob.ar",
                          "bucket": "agregador"},
+    "boveda/indec/": {"capturada_de": "planilla de Excel «sh_emae_mensual_base2004.xls»",
+                      "sitio": "publicada en el sitio del INDEC, indec.gob.ar",
+                      "corto": "sitio del INDEC",
+                      "bucket": "oficial"},
 }
+# Las series del Excel del INDEC: nombre para la hoja, columna (id) y su
+# encabezado. Lo demas es igual en las tres. El texto de la hoja es fijo, asi
+# que lo que trae el as-of tiene que ser exactamente esto.
+SERIES_INDEC = {
+    "indec_emae_original": ("Estimador Mensual de Actividad Económica (EMAE), serie original",
+                            "emae_mensual:C", "Índice Serie Original 2004=100"),
+    "indec_emae_desest": ("Estimador Mensual de Actividad Económica (EMAE), serie desestacionalizada",
+                          "emae_mensual:E", "Índice Serie Desestacionalizada 2004=100"),
+    "indec_emae_tendencia": ("Estimador Mensual de Actividad Económica (EMAE), serie tendencia-ciclo",
+                             "emae_mensual:G", "Índice Serie Tendencia-Ciclo 2004=100"),
+}
+FUENTE_INDEC = "Instituto Nacional de Estadística y Censos (INDEC)"
+UNIDADES_INDEC = "Índice 2004=100"
+MAX_CORRIDA = datetime.timedelta(hours=6)       # la misma que motor/indec.py
+URL_INDEC = "https://www.indec.gob.ar/ftp/cuadros/economia/sh_emae_mensual_base2004.xls"
+FRECUENCIA_INDEC = "R/P1M"
 
 ORIGENES_SITIO = {o["capturada_de"]: o["sitio"] for o in ORIGENES.values()}
 ORIGENES_CORTO = {o["capturada_de"]: o["corto"] for o in ORIGENES.values()}
@@ -134,6 +169,8 @@ RESULTADOS_SIN_CAPTURA = ("HUECO", "SIN_CAPTURA")
 
 FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HORA_ARG = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) ART$")
+PLANILLA = re.compile(r"^boveda/indec/\d{4}/\d{2}/emae_mensual_(\d{8}T\d{6}Z_[A-Za-z0-9]+)\.xls$")
+MANIFIESTO = re.compile(r"^boveda/indec/manifiestos/\d{4}/\d{2}/manifiesto_(\d{8}T\d{6}Z_[A-Za-z0-9]+)\.json$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 NUMERO_JSON = re.compile(r"^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$")
 # Frecuencias ISO 8601 que manda datos.gob, y en que meses puede caer el periodo
@@ -336,6 +373,70 @@ def _origen_de(objeto):
     raise ErrorHoja(f"objeto de una boveda que la hoja no conoce: {objeto!r:.60}")
 
 
+def _prueba(p, que):
+    """Anclaje, dia de sello y ruta del sello de una de las dos pruebas. Puede
+    haber anclaje sin sello (el de esta noche), nunca sello sin anclaje."""
+    dia, sello = _pedir(p, "dia_de_sello", que), _texto_o_nada(_pedir(p, "sello", que), f"{que}: sello")
+    anclaje = _texto_o_nada(_pedir(p, "anclaje", que), f"{que}: anclaje")
+    if dia is not None:
+        _dia(dia, f"dia de sello de {que}")
+    if sello != (f"sellos/{dia}.json" if dia else None) or (dia and not anclaje):
+        raise ErrorHoja(f"{que}: el sello no cierra")
+    return {"anclaje": anclaje, "dia_de_sello": dia, "sello": sello}
+
+
+def _hora_nombre(sello, rotulo):
+    try:
+        return datetime.datetime.strptime(sello[:16], "%Y%m%dT%H%M%SZ").replace(
+            tzinfo=datetime.timezone.utc)
+    except ValueError:
+        raise ErrorHoja(f"{rotulo}: un nombre con una fecha que no existe: {sello[:16]}")
+
+
+def _dos_pruebas(o, rotulo):
+    """Lo que una captura del Excel del INDEC lleva de mas: la planilla
+    guardada y el registro de la descarga, controlados entre si."""
+    k = _pedir(o, "constancia", rotulo)
+    planilla, registro = _prueba(_pedir(o, "guardado", rotulo), f"{rotulo}: la planilla"), \
+        _prueba(k, f"{rotulo}: el registro")
+    man = _pedir(k, "manifiesto", rotulo)
+    mp, mr = PLANILLA.match(o["objeto"]), MANIFIESTO.match(man if isinstance(man, str) else "")
+    if not mp or not mr:
+        raise ErrorHoja(f"{rotulo}: nombre de planilla o de registro desconocido")
+    if _pedir(k, "url", rotulo) != URL_INDEC:
+        raise ErrorHoja(f"{rotulo}: la planilla se bajo de otra direccion: {k['url']!r:.120}")
+    nueva = _pedir(k, "cambio", rotulo)
+    if not isinstance(nueva, bool) or nueva != (mp.group(1) == mr.group(1)):
+        raise ErrorHoja(f"{rotulo}: no cierra si la planilla se guardo en esta captura")
+    # El sello de la captura es el de una de las dos pruebas, entero: el mas
+    # tardio. Y ninguno si a cualquiera le falta.
+    suyo = {c: o[c] for c in ("anclaje", "dia_de_sello", "sello")}
+    dias = [planilla["dia_de_sello"], registro["dia_de_sello"]]
+    if all(dias):
+        if suyo not in (planilla, registro) or suyo["dia_de_sello"] != max(dias):
+            raise ErrorHoja(f"{rotulo}: el sello de la captura no es el mas tardio de los dos")
+    elif suyo["dia_de_sello"] is not None or suyo["sello"] is not None:
+        raise ErrorHoja(f"{rotulo}: la captura no puede tener sello si a una prueba le falta")
+    captura = datetime.datetime.fromisoformat(o["capturado_utc"].replace("Z", "+00:00"))
+    guardada, bajada = _hora_nombre(mp.group(1), rotulo), _hora_nombre(mr.group(1), rotulo)
+    if not guardada <= captura:
+        raise ErrorHoja(f"{rotulo}: la planilla es posterior a la captura")
+    if not bajada <= captura <= bajada + MAX_CORRIDA:
+        raise ErrorHoja(f"{rotulo}: el registro no es el de esta captura")
+    for dia, hora in zip(dias, (guardada, bajada)):
+        if dia is not None and dia < hora.strftime("%Y-%m-%d"):
+            raise ErrorHoja(f"{rotulo}: hay un sello anterior a lo que sella")
+    # LIMITE: la fecha de "la guardo el..." es la del comienzo de esa corrida.
+    # Solo difiere de la de la descarga si la corrida cruza la medianoche
+    # argentina (la diaria sale 19:15).
+    guardada = guardada.astimezone(ART)
+    return {"planilla": {**planilla, "guardada_arg": guardada.strftime("%Y-%m-%d %H:%M ART"),
+                         "guardada_en_esta_captura": nueva},
+            "registro": {**registro, "objeto": man, "url": k["url"],
+                         "sha256_objeto": _sha(_pedir(k, "sha256_manifiesto", rotulo),
+                                               f"{rotulo}: sha256 del registro")}}
+
+
 def _captura(r, rotulo):
     """Una captura de la hoja, desde un resultado de as_of()."""
     res = _pedir(r, "resultado", rotulo)
@@ -388,6 +489,19 @@ def _captura(r, rotulo):
             "frecuencia": _texto_o_nada(m.get("frecuencia"), f"{rotulo}: frecuencia"),
             "id_serie": _texto_o_nada(m.get("id"), f"{rotulo}: id"),
         })
+        es_indec = _pedir(r, "serie", rotulo) in SERIES_INDEC
+        if es_indec != (donde is ORIGENES["boveda/indec/"]):
+            raise ErrorHoja(f"{rotulo}: la serie y su boveda no se corresponden")
+        if es_indec:
+            _, columna, encabezado = SERIES_INDEC[r["serie"]]
+            if res == "VACIO" or clase != "A":
+                raise ErrorHoja(f"{rotulo}: una planilla del INDEC no puede dar esto")
+            for campo, esperado in (("fuente_declarada", FUENTE_INDEC), ("unidades", UNIDADES_INDEC),
+                                    ("frecuencia", FRECUENCIA_INDEC), ("id_serie", columna),
+                                    ("descripcion", encabezado)):
+                if cap[campo] != esperado:
+                    raise ErrorHoja(f"{rotulo}: {campo} es {cap[campo]!r:.80} y se esperaba {esperado!r}")
+            cap.update(_dos_pruebas(o, rotulo))
     elif res in RESULTADOS_SIN_CAPTURA:
         ce = _pedir(r, "cercanas", rotulo)
         antes, despues = _pedir(ce, "antes", rotulo), _pedir(ce, "despues", rotulo)
@@ -469,6 +583,57 @@ def _origen_texto(cap):
             "sello": sello}
 
 
+def _origen_texto_indec(cap):
+    """23.67-A: las dos pruebas a la vista."""
+    if cap["resultado"] not in RESULTADOS_CON_CAPTURA:
+        return None
+    p, g = cap["planilla"], cap["registro"]
+    if p["guardada_en_esta_captura"]:
+        bajo = "la guardó"
+    elif p["guardada_arg"][:10] == cap["fecha"]:
+        bajo = f"comprobó que era idéntica a la que guardó ese mismo día a las {p['guardada_arg'][11:16]}"
+    else:
+        bajo = f"comprobó que era idéntica a la que guardó el {_fecha_larga(p['guardada_arg'][:10])}"
+    descarga = (f"En esta captura, Guarismo bajó la planilla, {bajo} "
+                f"y dejó un registro de la descarga.")
+    dp, dg = p["dia_de_sello"], g["dia_de_sello"]
+    uno = "(fecha UTC), que se ancla en Bitcoin con OpenTimestamps."
+    if not dp and not dg:
+        sello = "Todavía sin sello diario de Guarismo."
+    elif not dg:
+        sello = (f"La planilla está incluida en el sello diario de Guarismo del {_fecha_larga(dp)} "
+                 f"{uno} El registro de la descarga todavía no tiene sello.")
+    elif not dp:
+        sello = (f"El registro de la descarga está incluido en el sello diario de Guarismo del "
+                 f"{_fecha_larga(dg)} {uno} La planilla todavía no tiene sello.")
+    elif dp == dg:
+        sello = (f"La planilla y el registro de la descarga están incluidos en el sello diario "
+                 f"de Guarismo del {_fecha_larga(dp)} {uno}")
+    else:
+        sello = (f"La planilla está incluida en el sello diario de Guarismo del {_fecha_larga(dp)}, "
+                 f"y el registro de la descarga, en el del {_fecha_larga(dg)} (fechas UTC). "
+                 f"Los dos se anclan en Bitcoin con OpenTimestamps.")
+    return {"fuente": f"Fuente: {cap['fuente_declarada']}.",
+            "capturada_de": (f"Capturada de: {cap['capturada_de']}, "
+                             f"{ORIGENES_SITIO[cap['capturada_de']]} ({cap['bucket']})."),
+            "clase": (f"Clase A: Guarismo tomó este dato directamente del "
+                      f"{ORIGENES_CORTO[cap['capturada_de']]}, en la fecha y hora de la captura."),
+            "descarga": descarga,
+            "sello": sello}
+
+
+def _nota_decimales(caps):
+    """23.68-A: la celda guarda mas decimales que los que se ven en Excel."""
+    n = sum(1 for c in caps if c["resultado"] == "VALOR")
+    if n == 1:
+        return ("El valor es el número completo que guarda la celda de la planilla. "
+                "Al abrirla en Excel, puede verse con menos decimales.")
+    if n:
+        return ("Los valores son los números completos que guardan las celdas de la planilla. "
+                "Al abrirla en Excel, pueden verse con menos decimales.")
+    return None
+
+
 def _comparar(c1, c2, cmp_asof):
     if c1["resultado"] == "VALOR" and c2["resultado"] == "VALOR":
         igual = Decimal(c1["valor"]) == Decimal(c2["valor"])
@@ -520,10 +685,9 @@ def armar_hoja(resultado):
         raise ErrorHoja("el asof.json no tiene la forma conocida (as_of, o fecha_1/fecha_2/comparacion)")
 
     serie, periodo = _pedir(rs[0], "serie", "fecha 1"), _pedir(rs[0], "periodo", "fecha 1")
-    if str(serie).startswith("indec_"):
-        # Paso 2 de 5 (16-dic-2026): el as-of ya lee el Excel del INDEC, pero la
-        # hoja todavia no tiene sus textos ni sus dos pruebas. Ni la de hueco.
-        raise ErrorHoja(f"la hoja todavia no emite series del Excel del INDEC ({serie!r:.40})")
+    es_indec = serie in SERIES_INDEC
+    if str(serie).startswith("indec_") and not es_indec:
+        raise ErrorHoja(f"la hoja no conoce esa serie del Excel del INDEC ({serie!r:.40})")
     for r in rs[1:]:
         if _pedir(r, "serie", "fecha 2") != serie or _pedir(r, "periodo", "fecha 2") != periodo:
             raise ErrorHoja("las dos fechas no piden la misma serie y el mismo periodo")
@@ -545,6 +709,9 @@ def armar_hoja(resultado):
     # segunda captura no trae descripcion y la primera si).
     descs = [c["descripcion"] for c in con_meta if _hay(c["descripcion"])]
     nombre = descs[-1] if descs else serie
+    if es_indec:
+        # Sin captura no hay metadatos, pero la serie es conocida y es mensual.
+        frecuencia, nombre = FRECUENCIA_INDEC, SERIES_INDEC[serie][0]
     periodo_txt = _periodo_largo(periodo, frecuencia)
 
     cmp_ = _comparar(caps[0], caps[1], cmp_asof) if tipo == "comparacion" else None
@@ -553,6 +720,8 @@ def armar_hoja(resultado):
     hechos = [_hecho(c, periodo, periodo_txt, misma=(i > 0 and caps[0]["resultado"] in RESULTADOS_CON_CAPTURA))
               for i, c in enumerate(caps)]
     notas = [n for n in (_nota_cercanas(c) for c in caps) if n]
+    if es_indec and _nota_decimales(caps):
+        notas.append(_nota_decimales(caps))
     con_desc = [c for c in con_meta if _hay(c["descripcion"])]
     if len({c["descripcion"] for c in con_desc}) > 1:
         # Dos hechos con fecha, sin sujeto que actue (reglas 4 y 5): no "la
@@ -576,13 +745,13 @@ def armar_hoja(resultado):
         "hechos": hechos,
         "resultado": _texto_resultado(cmp_) if cmp_ else None,
         "notas": notas,
-        "origen": [_origen_texto(c) for c in caps],
+        "origen": [(_origen_texto_indec if es_indec else _origen_texto)(c) for c in caps],
         "comprobar": TEXTO_COMPROBAR,
         "alcance": TEXTO_ALCANCE,
     }
     return {
         "esquema": ESQUEMA,
-        "plantilla": PLANTILLA,
+        "plantilla": PLANTILLA_INDEC if es_indec else PLANTILLA,
         "tipo": tipo,
         "registro": None,
         "pedido": {"serie": serie, "periodo": periodo, "fechas": [c["fecha"] for c in caps]},
