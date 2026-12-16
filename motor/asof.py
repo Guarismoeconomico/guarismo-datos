@@ -23,6 +23,13 @@ PIEZA 2 — EL LECTOR (leer_serie)
     nunca adivina, nunca entrega un numero que no pudo comprobar.
     No toca motor/indice.py: lo importa.
 
+    LAS SERIES indec_* (23.32-A y 23.65-A, 16-dic-2026) salen del Excel del
+    INDEC, con motor/indec.py. Ahi "el dia D decia esto" tiene DOS pruebas, y
+    el lector (leer_serie_indec) vuelve a bajar y a controlar las dos: el
+    manifiesto de ese dia y el Excel guardado, y que una nombre a la otra.
+    El origen las lleva en "constancia" y "guardado". Las series de datos.gob
+    siguen exactamente igual: misma lectura y mismo resultado.
+
 PIEZA 3 — EL AS-OF (as_of), REGLA 23.8 -> B (estricta)
     Se usa SOLO una captura del dia D (dia en hora argentina). Si ese dia
     hay varias, la ultima OK. Si ese dia no hay ninguna OK, la respuesta es
@@ -45,6 +52,8 @@ USO
 
     --periodo acepta AAAA-MM (se lee como AAAA-MM-01, el formato mensual de
     datos.gob) o AAAA-MM-DD (series diarias, como tcrm).
+    --serie=indec_emae_desest, indec_emae_original o indec_emae_tendencia:
+    del Excel del INDEC. Las demas, de datos.gob.
     --raiz=carpeta   solo para pruebas: donde buscar sellos/ (default, el repo)
 
 VARIABLES DE ENTORNO
@@ -66,8 +75,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from indice import (BUCKET_DEFAULT, RAIZ_REPO, _leer, cliente_r2,  # noqa: E402
-                    construir_indice)
+from indice import (BUCKET_DEFAULT, RAIZ_REPO, _iso, _leer, _utc,  # noqa: E402
+                    cliente_r2, construir_indice)
 
 for _f in (sys.stdout, sys.stderr):
     try:
@@ -141,6 +150,58 @@ def leer_serie(s3, bucket, captura, serie):
             "valores": {p[0]: p[1] for p in puntos}}
 
 
+def _es_indec(serie):
+    return serie.startswith("indec_")
+
+
+def leer_serie_indec(s3, bucket, captura, serie):
+    """Como leer_serie(), para una serie del Excel del INDEC: comprueba el
+    Excel, el manifiesto del dia, y que el manifiesto diga ESE sha256 a ESA
+    hora. Lanza ErrorLector."""
+    # Aca y no arriba: indec.py importa _huella de este archivo.
+    from indec import SERIES, ErrorXls, series_de_archivo
+    forma, col = SERIES[serie]
+    cons = captura["constancia"]
+    datos, man = _leer(s3, bucket, captura["objeto"]), _leer(s3, bucket, cons["manifiesto"])
+    sha = hashlib.sha256(datos).hexdigest()
+    for nombre, hallado, esperado in (
+            (captura["objeto"], sha, captura["sha256_objeto"]),
+            (cons["manifiesto"], hashlib.sha256(man).hexdigest(), cons["sha256_manifiesto"])):
+        if hallado != esperado:
+            raise ErrorLector(f"el objeto {nombre} tiene sha {hallado[:12]}… y el indice "
+                              f"{str(esperado)[:12]}…")
+    filas = [e for e in json.loads(man.decode("utf-8"))["entradas"]
+             if e.get("archivo") == forma["archivo"]]
+    if len(filas) != 1:
+        raise ErrorLector(f"el manifiesto trae {len(filas)} entradas de {forma['archivo']} (se espera 1)")
+    if (filas[0].get("sha256"), filas[0].get("objeto")) != (sha, captura["objeto"]):
+        raise ErrorLector("el manifiesto del dia no nombra este Excel")
+    if _iso(_utc(filas[0].get("capturado_utc"))) != captura["capturado_utc"]:
+        raise ErrorLector("el manifiesto del dia dice otra hora de captura")
+    try:
+        puntos = series_de_archivo(datos, forma)[serie]
+    except ErrorXls as e:
+        raise ErrorLector(f"el Excel no se puede leer: {e}") from e
+    for i, p in enumerate(puntos):
+        _validar_punto(p, i)
+    huella = _huella(puntos)
+    if huella != captura["sha256_puntos"]:
+        raise ErrorLector(f"huella recalculada {huella[:12]}… distinta de la del indice "
+                          f"{str(captura['sha256_puntos'])[:12]}…")
+    return {"serie": serie, "huella": huella, "n": len(puntos),
+            "desde": puntos[0][0], "hasta": puntos[-1][0],
+            # "descripcion" y "dataset" son el encabezado y el titulo de la
+            # planilla (salvo espacios): series_de_archivo() no deja pasar otros.
+            # El resto lo pone Guarismo. Como se nombra todo esto en la hoja se
+            # decide en el paso 3: hasta entonces hoja.py no acepta estas series.
+            "meta": {"id": f"{forma['archivo']}:{chr(ord('A') + col)}",
+                     "descripcion": forma["encabezado"][col],
+                     "unidades": "Índice 2004=100", "frecuencia": "R/P1M",
+                     "fuente": "Instituto Nacional de Estadística y Censos (INDEC)",
+                     "dataset": forma["titulo"]},
+            "valores": {p[0]: p[1] for p in puntos}}
+
+
 # ---------------------------------------------------------------------------
 # Pieza 3 — el as-of
 # ---------------------------------------------------------------------------
@@ -154,8 +215,11 @@ def _usable(c):
 
 
 def _origen(c):
-    return {k: c[k] for k in ("capturado_utc", "capturado_arg", "objeto", "sha256_objeto",
-                              "sha256_puntos", "clase", "anclaje", "dia_de_sello", "sello")}
+    claves = ("capturado_utc", "capturado_arg", "objeto", "sha256_objeto",
+              "sha256_puntos", "clase", "anclaje", "dia_de_sello", "sello")
+    if "constancia" in c:           # INDEC: las dos pruebas viajan enteras, o no hay origen
+        claves += ("constancia", "guardado")
+    return {k: c[k] for k in claves}
 
 
 def _cercanas(caps, fecha):
@@ -182,7 +246,7 @@ def as_of(s3, bucket, indice, serie, periodo, fecha):
         return {**base, "resultado": "HUECO", "estados_del_dia": estados,
                 "cercanas": _cercanas(caps, fecha)}
     c = buenas[-1]
-    s = leer_serie(s3, bucket, c, serie)
+    s = (leer_serie_indec if _es_indec(serie) else leer_serie)(s3, bucket, c, serie)
     out = {**base, "origen": _origen(c), "meta": s["meta"],
            "serie_ese_dia": {"n": s["n"], "desde": s["desde"], "hasta": s["hasta"]}}
     if periodo not in s["valores"]:
@@ -228,7 +292,14 @@ def _imprimir(r, rotulo):
         print(f"   huella de la serie: {o['sha256_puntos']} · {se['n']} puntos")
         print(f"   sello: {o['dia_de_sello'] or 'sin anclar todavia'}"
               + (f" · {o['sello']}" if o.get("sello") else ""))
-        if m.get("descripcion") or m.get("fuente"):
+        if "constancia" in o:
+            k, g = o["constancia"], o["guardado"]
+            print(f"   prueba del dia: {k['manifiesto']}")
+            print(f"      sha256 {k['sha256_manifiesto']} · sello: {k['dia_de_sello'] or 'todavia no'}")
+            print(f"      ese dia el Excel {'se guardo' if k['cambio'] else 'era igual al ya guardado'}"
+                  f" · sello del Excel: {g['dia_de_sello'] or 'todavia no'}")
+            print(f"   planilla: {m['dataset']} · columna «{m['descripcion']}»")
+        elif m.get("descripcion") or m.get("fuente"):
             print(f"   fuente declarada: {m.get('fuente') or '—'} · {m.get('descripcion') or '—'}")
     else:
         if res == "HUECO":
@@ -262,20 +333,35 @@ def main(argv):
         return 2
     if len(periodo) == 7:
         periodo += "-01"
-    s3 = cliente_r2()
+    try:
+        s3 = cliente_r2()
+    except Exception as e:
+        if not _es_indec(serie):
+            raise
+        print(f"✗ no pude conectar con R2: {type(e).__name__}")
+        return 1
     if s3 is None:
         print("✗ faltan R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY")
         return 2
     bucket = os.getenv("R2_BUCKET") or BUCKET_DEFAULT
     try:
-        indice, integridad, notas = construir_indice(s3, bucket, raiz=args.get("raiz") or RAIZ_REPO)
+        if _es_indec(serie):
+            from indec import construir_indice_indec as construir
+        else:
+            construir = construir_indice
+        indice, integridad, notas = construir(s3, bucket, raiz=args.get("raiz") or RAIZ_REPO)
     except Exception as e:
-        print(f"✗ no pude armar el indice: {type(e).__name__}: {e}")
+        # En las del INDEC, sin el texto: puede traer el host de R2, y el log es publico.
+        print(f"✗ no pude armar el indice: {type(e).__name__}"
+              + ("" if _es_indec(serie) else f": {e}"))
         return 1
     if serie not in indice:
         print(f"✗ la serie '{serie}' no esta en el archivo. Hay: {', '.join(sorted(indice))}")
         return 2
-    print(f"   indice: {notas['snapshots']} snapshots · {notas['primero']} … {notas['ultimo']}")
+    if _es_indec(serie):
+        print(f"   indice: {notas['manifiestos']} manifiestos · {notas['excel_guardados']} Excel guardados")
+    else:
+        print(f"   indice: {notas['snapshots']} snapshots · {notas['primero']} … {notas['ultimo']}")
     print()
     try:
         r1 = as_of(s3, bucket, indice, serie, periodo, fecha)
@@ -283,6 +369,11 @@ def main(argv):
     except ErrorLector as e:
         print(f"✗ el lector no pudo comprobar la captura: {e}")
         print("   No se entrega ningun numero. Revisar el objeto antes de seguir.")
+        return 1
+    except Exception as e:
+        if not _es_indec(serie):
+            raise
+        print(f"✗ no se pudo volver a leer la captura: {type(e).__name__}. No se entrega ningun numero.")
         return 1
     _imprimir(r1, "AS-OF" if not r2 else "FECHA 1")
     resultado = {"as_of": r1}
