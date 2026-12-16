@@ -43,8 +43,9 @@ VARIABLES DE ENTORNO
     del bucket (23.72-A). Este programa no borra, y contra un borrado ajeno lo
     que protege es el Object Lock del bucket: compliance, 365 dias (23.73-A;
     nadie puede borrar un archivo antes del plazo, ni el duenio de la cuenta).
-    Sin ese candado no se copia nada. Cada corrida dice que puede la clave y
-    como esta el candado. OJO: desde diciembre de 2027 se destraban los
+    Si se ve que el candado es otro, no se copia nada. La clave del panel no
+    tiene permiso para leerlo (corrida 49837465144), pero tampoco para
+    cambiarlo: entonces se dice, y se mira en la consola de Backblaze. OJO: desde diciembre de 2027 se destraban los
     primeros archivos; hay que renovar antes.
 
 CODIGO DE SALIDA
@@ -68,7 +69,7 @@ MUESTRA = 25
 TOPE_AVISOS = 20
 HILOS = 8
 PRUEBAS = {"prueba-candado.txt"}      # la prueba del candado del 16-dic-2026, subida a mano
-DIAS_VIEJO = 3             # lo que falta en la copia y es mas viejo no es "nuevo"
+DIAS_ANTES = 1             # lo que ya existia un dia antes de la ultima copia tiene que estar
 AUTORIZAR = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account"
 NECESITA = {"listFiles", "readFiles", "writeFiles"}
 SOBRAN = {"writeKeys", "deleteKeys", "deleteBuckets", "bypassGovernance"}     # con esto se frena
@@ -103,8 +104,8 @@ def cliente(endpoint, clave, secreto):
 
 
 def controlar_clave(kid, clave, bucket):
-    """True si la clave es solo de ese bucket y alcanza para copiar. Nunca
-    imprime la respuesta: trae un token y el numero de cuenta."""
+    """Los permisos si la clave es solo de ese bucket y alcanza para copiar, o
+    None. Nunca imprime la respuesta: trae un token y el numero de cuenta."""
     print("▸ Hasta donde llega la clave de la copia")
     firma = base64.b64encode(f"{kid}:{clave}".encode()).decode()
     pedido = urllib.request.Request(AUTORIZAR, headers={"Authorization": "Basic " + firma})
@@ -113,33 +114,38 @@ def controlar_clave(kid, clave, bucket):
     suyos = permiso.get("buckets")
     if not isinstance(suyos, list) or not suyos:
         print("   ✗ la clave alcanza a TODOS los buckets de la cuenta: no se hace nada")
-        return False
+        return None
     if [b.get("name") for b in suyos] != [bucket]:
         print(f"   ✗ la clave no es solo del bucket de la copia ({len(suyos)} en total): no se hace nada")
-        return False
+        return None
     if permiso.get("namePrefix"):
         print("   ✗ la clave esta limitada a una parte del bucket: no alcanza para copiar todo")
-        return False
+        return None
     puede = set(permiso.get("capabilities") or [])
     if NECESITA - puede:
         print(f"   ✗ a la clave le falta: {', '.join(sorted(NECESITA - puede))}")
-        return False
+        return None
     for k, que in DELICADOS.items():
         print(f"   · {que}: {'SI' if k in puede else 'no'}")
     print(f"   · otros permisos, sin detallar: {len(puede - NECESITA - set(DELICADOS))}")
     if SOBRAN & puede:
         print("   ✗ la clave puede manejar claves, borrar el bucket o saltear el candado: no se hace nada")
-        return False
+        return None
     print("   ✓ solo este bucket, y alcanza para listar, leer y escribir")
-    return True
+    return puede
 
 
-def controlar_candado(s3, bucket):
-    """True si lo que se suba queda trabado como se decidio (23.73-A)."""
+def controlar_candado(s3, bucket, puede):
+    """False si lo que se suba no va a quedar trabado como se decidio (23.73-A).
+    Si la clave no puede leerlo, lo dice y sigue: tampoco lo puede cambiar, y
+    lo confirma la consola (16-dic-2026: predeterminado, 365 dias)."""
     try:
         regla = (s3.get_object_lock_configuration(Bucket=bucket)["ObjectLockConfiguration"]
                  .get("Rule") or {}).get("DefaultRetention") or {}
     except Exception as e:
+        if ((getattr(e, "response", None) or {}).get("Error") or {}).get("Code") == "AccessDenied" and "writeBucketRetentions" not in puede:
+            print("   ? la clave no puede leer el candado del bucket (tampoco cambiarlo): mirarlo en la consola")
+            return True
         print(f"   ✗ no pude ver el candado del bucket ({motivo(e)})")
         return False
     modo, dias = str(regla.get("Mode") or "").upper(), regla.get("Days") or 365 * (regla.get("Years") or 0)
@@ -221,7 +227,7 @@ class Avisos:
                 print("   ✗ ... hay mas: se cuentan, no se listan")
 
 
-def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, ahora=None, primera=False):
+def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, primera=False):
     alarma = Avisos()
     r2, b2 = {}, {}
     print("▸ Comparar los dos lados")
@@ -241,6 +247,12 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
     ciegos = [k for k in r2 if k in b2 and not (es_md5(r2[k][1]) and es_md5(b2[k][1]))]
     if ciegos:
         alarma(f"{len(ciegos)} archivos sin etag MD5 en algun lado: se compararon SOLO por tamanio")
+    marcas = [k for k in r2 if k.endswith("/") and not r2[k][0]]
+    for k in marcas:
+        del r2[k]
+        b2.pop(k, None)
+    if marcas:
+        print(f"   {len(marcas)} marcas de carpeta, vacias: no se copian")
     if not any(k.startswith("boveda/") for k in r2):
         alarma("el original no tiene NADA bajo boveda/: no se copia nada")
         return 1
@@ -254,13 +266,20 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
     # En la primera copia falta todo, y si se corta falta una parte: para eso
     # esta --primera. Despues, que falte uno viejo es siempre una alarma.
     if not primera:
-        limite = (ahora or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=DIAS_VIEJO)
+        # Contra la ultima subida y no contra hoy: si la copia estuvo unos dias
+        # sin correr, lo capturado en esos dias es nuevo. Sin nada en la copia,
+        # falta todo y se avisa todo.
+        ultima = max((b2[k][2] for k in b2 if b2[k][2]), default=None)
+        for k in sorted(k for k in r2 if k.startswith(MOVILES) and k not in b2):
+            alarma(f"FALTABA EN LA COPIA UN ARCHIVO DE ESTADO (nuevo, o alguien lo borro): {k}")
         for k in faltan:
-            if r2[k][2] and r2[k][2] < limite:
+            if ultima is None or (r2[k][2] and r2[k][2] < ultima - dt.timedelta(days=DIAS_ANTES)):
                 alarma(f"FALTABA EN LA COPIA, Y NO ES NUEVO (¿alguien lo borro?): {k}")
     moviles = sorted(k for k in r2 if k.startswith(MOVILES) and (k not in b2 or not iguales(r2[k], b2[k])))
     lista = faltan + moviles
     print(f"▸ Para copiar: {len(faltan)} nuevos y {len(moviles)} de estado · {mb(sum(r2[k][0] for k in lista))}")
+
+    trabados = []
 
     def copiar(k):
         try:
@@ -274,9 +293,12 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
             copia.put_object(Bucket=bcopia, Key=k, Body=datos, ContentType=tipo,
                              ContentMD5=base64.b64encode(hashlib.md5(datos).digest()).decode(),
                              Metadata={**meta, "sha256": h})
-            if sha(bajar(copia, bcopia, k)[0]) != h:
+            r = copia.get_object(Bucket=bcopia, Key=k)
+            if sha(r["Body"].read()) != h:
                 alarma(f"la copia no quedo igual al original: {k}")
                 return 0
+            if r.get("ObjectLockMode") == MODO_CANDADO:
+                trabados.append(k)
             return 1
         except Exception as e:                      # sin el texto: puede traer el host
             alarma(f"no se pudo copiar ({motivo(e)}): {k}")
@@ -287,7 +309,11 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
     else:
         with ThreadPoolExecutor(HILOS) as hilos:
             copiados = sum(hilos.map(copiar, lista))
-        print(f"   {copiados} de {len(lista)} copiados y controlados uno por uno")
+        print(f"   {copiados} de {len(lista)} copiados y controlados uno por uno"
+              + ("" if not copiados else f" · con el candado a la vista: {len(trabados)}" if trabados
+                 else " · el candado de cada archivo no se ve con esta clave: mirar uno en la consola"))
+        if trabados and len(trabados) != copiados:
+            alarma(f"{copiados - len(trabados)} archivo(s) recien copiados SIN el candado a la vista")
 
     con_huella = sorted(k for k in b2 if k.startswith(FIJOS) and not k.endswith(".sha256"))
     if todo:
@@ -340,10 +366,11 @@ def main(argv):
         return 2
     seco, todo = "--seco" in argv, "--todo" in argv
     print("GUARISMO · Segunda copia de la boveda · " + ("SECO" if seco else "copia"))
-    if not controlar_clave(e("B2_KEY_ID"), e("B2_APP_KEY"), e("B2_BUCKET")):
+    puede = controlar_clave(e("B2_KEY_ID"), e("B2_APP_KEY"), e("B2_BUCKET"))
+    if not puede:
         return 1
     copia = cliente(e("B2_ENDPOINT"), e("B2_KEY_ID"), e("B2_APP_KEY"))
-    trabado = controlar_candado(copia, e("B2_BUCKET"))
+    trabado = controlar_candado(copia, e("B2_BUCKET"), puede)
     if not trabado and not seco:
         print("   sin el candado no se copia nada")
         return 1
