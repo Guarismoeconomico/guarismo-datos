@@ -37,6 +37,23 @@ LA CADENA, TAL COMO LA ESCRIBE anclar_boveda.py (verificado en el codigo)
     sello anterior y ese: el paquete lleva todos, en orden. Si la cadena
     recalculada no llega a la cabeza del sello, NO sale paquete.
 
+LAS SERIES DEL EXCEL DEL INDEC: guarismo.paquete/2 (23.65-A, 16-dic-2026)
+    Ahi cada captura se prueba con dos objetos, la planilla guardada y el
+    registro de la descarga de ese dia (el manifiesto), y cada uno tiene su
+    anclaje y su sello. El paquete/2 lleva:
+      archivos  {clave: los bytes de cada planilla y de cada registro, base64}
+      sellos    {dia: el sello, su .ots y la cadena de anclajes que llega a el}
+    Que planilla, que registro y que sellos usa cada captura lo dice la hoja,
+    y solo la hoja: el paquete no lo repite, para que no pueda decir otra cosa.
+    Tampoco va nada repetido ni de mas: dos capturas con la misma planilla, o
+    dos objetos con el mismo sello, los comparten, y no hay archivo ni sello
+    que ninguna captura use. El registro va entero: no se le puede sacar
+    nada sin cambiarle la huella. Por eso, antes de armar el paquete, se
+    controla que ni el registro ni los anclajes traigan la direccion del
+    almacen, el numero de cuenta o sus claves (medido el 16-dic: los 126 registros y los 64
+    anclajes que habia estaban limpios).
+    Las series de datos.gob siguen en guarismo.paquete/1, sin ningun cambio.
+
 QUE NO HACE
     No escribe en R2, ni en Supabase, ni en el repo. Lleva solo R2_* (lectura).
     No publica el paquete: eso es la pieza 7 (enero, con SI explicito), en un
@@ -55,12 +72,15 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from indice import (BUCKET_DEFAULT, PREFIJO_ANCLAJES, RAIZ_REPO,  # noqa: E402
                     _leer, _utc, cliente_r2, listar)
+from hoja import PLANTILLA_INDEC  # noqa: E402
 
 for _f in (sys.stdout, sys.stderr):
     try:
@@ -69,6 +89,8 @@ for _f in (sys.stdout, sys.stderr):
         pass
 
 ESQUEMA = "guarismo.paquete/1"
+ESQUEMA_INDEC = "guarismo.paquete/2"
+INTERNO = re.compile(r"cloudflarestorage|x-amz-|awsaccesskeyid", re.IGNORECASE)
 CON_ARCHIVO = ("VALOR", "VACIO", "PERIODO_FUERA")
 
 
@@ -145,18 +167,12 @@ def anclajes_del_tramo(s3, bucket, desde, hasta):
     return tramo
 
 
-def prueba_de_captura(s3, bucket, cap, sellos, raiz):
-    """Todo lo que hace falta para comprobar UNA captura de la hoja."""
-    rot = cap["rotulo"]
-    datos = _leer(s3, bucket, cap["objeto"])
-    if _sha(datos) != cap["sha256_objeto"]:
-        raise ErrorPaquete(f"{rot}: el objeto de R2 no da el sha de la hoja")
-    dia = cap.get("dia_de_sello")
-    if not dia:
-        raise ErrorPaquete(f"{rot}: la captura todavia no tiene sello (pieza 7: no se emite sin sello)")
+def cadena_del_sello(s3, bucket, dia, sellos, rot):
+    """(previo, pasos) de la cadena boveda que llega a la cabeza del sello de
+    `dia`. Si la cadena recalculada no llega, ErrorPaquete."""
     if dia not in sellos or not sellos[dia][1]:
         raise ErrorPaquete(f"{rot}: no encuentro sellos/{dia}.json con cabeza boveda")
-    texto_sello, cab = sellos[dia]
+    cab = sellos[dia][1]
     cab_t = _utc(cab["capturado_en"])
 
     # El sello anterior con una cabeza boveda MAS VIEJA da el hash_cadena previo.
@@ -168,29 +184,109 @@ def prueba_de_captura(s3, bucket, cap, sellos, raiz):
 
     tramo = anclajes_del_tramo(s3, bucket, previo_t, cab_t)
     pasos = [{"clave": clave, "texto": texto} for _, clave, texto in tramo]
-    if cap["anclaje"] not in {p["clave"] for p in pasos}:
-        raise ErrorPaquete(f"{rot}: el anclaje {cap['anclaje']} no esta entre el sello "
-                           f"anterior y el del {dia}")
     if encadenar(previo, pasos) != cab["hash_cadena"]:
         raise ErrorPaquete(f"{rot}: la cadena recalculada no llega a la cabeza boveda "
                            f"del sello del {dia}")
-    anc = next(p for p in pasos if p["clave"] == cap["anclaje"])
+    return previo, pasos
+
+
+def controlar_listado(pasos, anclaje, dia, clave, sha, rot):
+    """El anclaje esta en la cadena de ese sello y lista el objeto con su sha."""
+    anc = next((p for p in pasos if p["clave"] == anclaje), None)
+    if anc is None:
+        raise ErrorPaquete(f"{rot}: el anclaje {anclaje} no esta entre el sello "
+                           f"anterior y el del {dia}")
     listado = {o.get("clave"): o.get("sha256") for o in json.loads(anc["texto"]).get("objetos") or []}
-    if listado.get(cap["objeto"]) != cap["sha256_objeto"]:
+    if listado.get(clave) != sha:
         raise ErrorPaquete(f"{rot}: el anclaje no lista el objeto con su sha")
 
-    ots_ruta = os.path.join(raiz, "sellos", f"{dia}.json.ots")
-    with open(ots_ruta, "rb") as f:
+
+def sello_y_ots(dia, sellos, raiz):
+    with open(os.path.join(raiz, "sellos", f"{dia}.json.ots"), "rb") as f:
         ots = f.read()
+    return {"dia": dia, "archivo": f"sellos/{dia}.json",
+            "json": sellos[dia][0].decode("utf-8"),
+            "ots_base64": base64.b64encode(ots).decode("ascii")}
+
+
+def prueba_de_captura(s3, bucket, cap, sellos, raiz):
+    """Todo lo que hace falta para comprobar UNA captura de la hoja."""
+    rot = cap["rotulo"]
+    datos = _leer(s3, bucket, cap["objeto"])
+    if _sha(datos) != cap["sha256_objeto"]:
+        raise ErrorPaquete(f"{rot}: el objeto de R2 no da el sha de la hoja")
+    dia = cap.get("dia_de_sello")
+    if not dia:
+        raise ErrorPaquete(f"{rot}: la captura todavia no tiene sello (pieza 7: no se emite sin sello)")
+    previo, pasos = cadena_del_sello(s3, bucket, dia, sellos, rot)
+    controlar_listado(pasos, cap["anclaje"], dia, cap["objeto"], cap["sha256_objeto"], rot)
     return {
         "rotulo": rot,
         "objeto": {"clave": cap["objeto"], "sha256": cap["sha256_objeto"],
                    "bytes": len(datos), "gz_base64": base64.b64encode(datos).decode("ascii")},
         "cadena": {"previo": previo, "pasos": pasos},
-        "sello": {"dia": dia, "archivo": f"sellos/{dia}.json",
-                  "json": texto_sello.decode("utf-8"),
-                  "ots_base64": base64.b64encode(ots).decode("ascii")},
+        "sello": sello_y_ots(dia, sellos, raiz),
     }
+
+
+def _controlar_interno(texto, que):
+    """El paquete es publico: ni la direccion del almacen, ni el numero de
+    cuenta, ni las claves pueden viajar adentro. (El nombre del bucket y los
+    etag si: los anclajes los traen desde siempre.)"""
+    host = urlsplit(os.getenv("R2_ENDPOINT") or "").hostname or ""
+    propios = [host, host.split(".")[0] if host.endswith(".cloudflarestorage.com") else None,
+               os.getenv("R2_ACCESS_KEY_ID"), os.getenv("R2_SECRET_ACCESS_KEY")]
+    if INTERNO.search(texto) or any(p and p.lower() in texto.lower() for p in propios):
+        raise ErrorPaquete(f"{que} trae un dato interno del almacen: no puede ir en un paquete publico")
+
+
+def controlar_registro(texto, cap):
+    """El registro dice, de esa planilla, lo mismo que la hoja."""
+    rot, p, g = cap["rotulo"], cap["planilla"], cap["registro"]
+    # El nombre de la planilla es "<archivo>_<sello>_<corrida>.xls".
+    archivo = cap["objeto"].rsplit("/", 1)[-1].rsplit("_", 2)[0]
+    filas = [e for e in json.loads(texto)["entradas"] if e.get("archivo") == archivo]
+    if len(filas) != 1:
+        raise ErrorPaquete(f"{rot}: el registro trae {len(filas)} entradas de {archivo}")
+    f = filas[0]
+    if (f.get("objeto"), f.get("sha256"), f.get("url"), f.get("cambio")) != (
+            cap["objeto"], cap["sha256_objeto"], g["url"], p["guardada_en_esta_captura"]):
+        raise ErrorPaquete(f"{rot}: el registro no dice lo mismo que la hoja")
+    if _utc(f.get("capturado_utc")) != _utc(cap["capturado_utc"]):
+        raise ErrorPaquete(f"{rot}: el registro dice otra hora de captura")
+
+
+def objetos_de(cap):
+    """[(que, clave, sha256)] de los dos objetos que prueban una captura."""
+    return [("planilla", cap["objeto"], cap["sha256_objeto"]),
+            ("registro", cap["registro"]["objeto"], cap["registro"]["sha256_objeto"])]
+
+
+def pruebas_indec(s3, bucket, caps, sellos, raiz):
+    """(archivos, sellos) del paquete/2."""
+    crudos, usados = {}, {}
+    for cap in caps:
+        for que, clave, sha in objetos_de(cap):
+            prueba, r = cap[que], f"{cap['rotulo']}, {que}"
+            dia = prueba["dia_de_sello"]
+            if not dia:
+                raise ErrorPaquete(f"{r}: todavia no tiene sello (pieza 7: no se emite sin sello)")
+            if clave not in crudos:
+                crudos[clave] = _leer(s3, bucket, clave)
+            if _sha(crudos[clave]) != sha:
+                raise ErrorPaquete(f"{r}: el objeto de R2 no da el sha de la hoja")
+            if que == "registro":
+                texto = crudos[clave].decode("utf-8")
+                _controlar_interno(texto, r)
+                controlar_registro(texto, cap)
+            if dia not in usados:
+                previo, pasos = cadena_del_sello(s3, bucket, dia, sellos, r)
+                for p in pasos:
+                    _controlar_interno(p["texto"], f"el anclaje {p['clave']}")
+                usados[dia] = {**sello_y_ots(dia, sellos, raiz),
+                               "cadena": {"previo": previo, "pasos": pasos}}
+            controlar_listado(usados[dia]["cadena"]["pasos"], prueba["anclaje"], dia, clave, sha, r)
+    return {k: base64.b64encode(b).decode("ascii") for k, b in crudos.items()}, usados
 
 
 def armar_paquete(s3, bucket, texto_hoja, raiz):
@@ -198,6 +294,11 @@ def armar_paquete(s3, bucket, texto_hoja, raiz):
     if not isinstance(hoja, dict) or hoja.get("esquema") != "guarismo.hoja/1":
         raise ErrorPaquete("la hoja no tiene el esquema guarismo.hoja/1")
     sellos = leer_sellos(raiz)
+    if hoja.get("plantilla") == PLANTILLA_INDEC:
+        archivos, usados = pruebas_indec(
+            s3, bucket, [c for c in hoja["capturas"] if c.get("resultado") in CON_ARCHIVO], sellos, raiz)
+        return {"esquema": ESQUEMA_INDEC, "hoja": texto_hoja, "hoja_sha256": _sha_texto(texto_hoja),
+                "archivos": archivos, "sellos": usados}
     capturas = [prueba_de_captura(s3, bucket, c, sellos, raiz)
                 for c in hoja.get("capturas") or [] if c.get("resultado") in CON_ARCHIVO]
     return {
@@ -220,30 +321,41 @@ def main(argv):
     if not args.get("hoja") or not args.get("salida"):
         print("✗ parametros: --hoja=hoja.json --salida=paquete.json")
         return 2
-    s3 = cliente_r2()
-    if s3 is None:
-        print("✗ faltan R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY")
-        return 2
-    bucket = os.getenv("R2_BUCKET") or BUCKET_DEFAULT
     try:
+        s3 = cliente_r2()
+        if s3 is None:
+            print("✗ faltan R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY")
+            return 2
+        bucket = os.getenv("R2_BUCKET") or BUCKET_DEFAULT
         with open(args["hoja"], "rb") as f:
             texto_hoja = f.read().decode("utf-8")
         paquete = armar_paquete(s3, bucket, texto_hoja, args.get("raiz") or RAIZ_REPO)
-    except (OSError, ValueError, KeyError, ErrorPaquete) as e:
+    except ErrorPaquete as e:  # texto nuestro: sin datos del almacen
         print(f"✗ no sale paquete: {type(e).__name__}: {e}")
         return 1
-    except Exception as e:  # R2 caido, credencial vencida: igual de ruidoso
-        print(f"✗ no sale paquete (R2): {type(e).__name__}: {e}")
+    except Exception as e:  # R2 caido, credencial vencida, hoja ilegible
+        # Solo el tipo: el texto de un error de red trae la direccion del
+        # almacen (hay cortes que son OSError o ValueError), y el log es publico.
+        print(f"✗ no sale paquete: {type(e).__name__}")
         return 1
     datos = _canon(paquete).encode("utf-8")
     with open(args["salida"], "wb") as f:
         f.write(datos)
     print(f"   hoja: sha256 {paquete['hoja_sha256']}")
-    for c in paquete["capturas"]:
+    if paquete["esquema"] == ESQUEMA_INDEC:
+        for c in json.loads(texto_hoja)["capturas"]:
+            for que, clave, _ in objetos_de(c) if c.get("resultado") in CON_ARCHIVO else []:
+                print(f"   · {c['rotulo']}, {que}: {clave} "
+                      f"({len(base64.b64decode(paquete['archivos'][clave]))} bytes) · "
+                      f"sello del {c[que]['dia_de_sello']}")
+        for dia, s in sorted(paquete["sellos"].items()):
+            print(f"   · sello del {dia}: {len(s['cadena']['pasos'])} anclaje(s) · "
+                  f"la cadena cierra con la cabeza boveda")
+    for c in paquete["capturas"] if paquete["esquema"] == ESQUEMA else []:
         print(f"   · {c['rotulo']}: {c['objeto']['clave']} ({c['objeto']['bytes']} bytes) · "
               f"{len(c['cadena']['pasos'])} anclaje(s) hasta el sello del {c['sello']['dia']} · "
               f"la cadena cierra con la cabeza boveda")
-    if not paquete["capturas"]:
+    if not (paquete["archivos"] if paquete["esquema"] == ESQUEMA_INDEC else paquete["capturas"]):
         print("   · ninguna captura con archivo: el paquete lleva solo la hoja")
     print(f"   paquete: {len(datos)} bytes en {args['salida']}")
     print("   SOLO LECTURA: no se escribio nada en R2, ni en Supabase, ni en el repo.")
