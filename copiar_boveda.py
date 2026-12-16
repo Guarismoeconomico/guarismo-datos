@@ -9,7 +9,8 @@ POR QUE EXISTE
     devuelven si se pierden. Este script los copia a Backblaze B2.
 
 QUE HACE
-    0. Le pregunta a Backblaze hasta donde llega la clave de la copia.
+    0. Le pregunta a Backblaze hasta donde llega la clave de la copia, y si el
+       bucket tiene puesto el candado.
     1. Lista los dos lados y los compara por nombre, tamanio y etag.
     2. Copia lo que falta. Antes de subir controla el archivo contra su
        .sha256 (si tiene); despues lo baja de B2 y compara la huella.
@@ -30,15 +31,21 @@ MODOS
     --seco         no escribe nada: dice que copiaria, cuanto pesa, y las alarmas.
     (sin opcion)   copia.
     --todo         ademas, el simulacro recorre TODOS los archivos, no la muestra.
+    --primera      solo para la primera copia (o si se corto): no avisa que falta
+                   todo. En cualquier otra corrida, que falte uno viejo es ALARMA.
 
 VARIABLES DE ENTORNO
     R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET (guarismo-crudo)
     B2_ENDPOINT, B2_KEY_ID, B2_APP_KEY, B2_BUCKET
     La clave de B2 tiene que ser de ese bucket solo: si alcanza a otro, no se
     hace nada. El panel de Backblaze no ofrece una que lea y escriba pero no
-    borre (16-dic-2026): este programa no borra, y contra un borrado ajeno lo
-    que protege es el Object Lock del bucket. Cada corrida dice que puede hacer
-    la clave.
+    borre (16-dic-2026), y la que ofrece tambien puede cambiar la configuracion
+    del bucket (23.72-A). Este programa no borra, y contra un borrado ajeno lo
+    que protege es el Object Lock del bucket: compliance, 365 dias (23.73-A;
+    nadie puede borrar un archivo antes del plazo, ni el duenio de la cuenta).
+    Sin ese candado no se copia nada. Cada corrida dice que puede la clave y
+    como esta el candado. OJO: desde diciembre de 2027 se destraban los
+    primeros archivos; hay que renovar antes.
 
 CODIGO DE SALIDA
     0 todo copiado y controlado · 1 alarma o error · 2 falta configuracion
@@ -60,15 +67,17 @@ MOVILES = ("_estado/",)                        # se reescriben
 MUESTRA = 25
 TOPE_AVISOS = 20
 HILOS = 8
+PRUEBAS = {"prueba-candado.txt"}      # la prueba del candado del 16-dic-2026, subida a mano
 DIAS_VIEJO = 3             # lo que falta en la copia y es mas viejo no es "nuevo"
 AUTORIZAR = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account"
 NECESITA = {"listFiles", "readFiles", "writeFiles"}
-SOBRAN = {"writeKeys", "deleteKeys", "writeBuckets", "deleteBuckets"}     # con esto se frena
+SOBRAN = {"writeKeys", "deleteKeys", "deleteBuckets", "bypassGovernance"}     # con esto se frena
+MODO_CANDADO, DIAS_CANDADO = "COMPLIANCE", 365     # 23.73-A: de ahi para arriba
 # Lo que conviene saber que la clave puede hacer, con su nombre en Backblaze.
 DELICADOS = {"deleteFiles": "borrar archivos", "bypassGovernance": "saltear el candado (governance)",
              "writeFileRetentions": "poner o cambiar el candado de un archivo",
              "writeFileLegalHolds": "poner o sacar retenciones legales",
-             "writeBucketRetentions": "cambiar el candado del bucket", "writeBuckets": "cambiar el bucket",
+             "writeBucketRetentions": "cambiar el candado del bucket", "writeBuckets": "cambiar la configuracion del bucket",
              "deleteBuckets": "borrar el bucket", "writeKeys": "crear claves", "deleteKeys": "borrar claves",
              "listAllBucketNames": "ver los nombres de los otros buckets"}
 
@@ -119,9 +128,26 @@ def controlar_clave(kid, clave, bucket):
         print(f"   · {que}: {'SI' if k in puede else 'no'}")
     print(f"   · otros permisos, sin detallar: {len(puede - NECESITA - set(DELICADOS))}")
     if SOBRAN & puede:
-        print("   ✗ la clave puede manejar claves o buckets: es mas de lo necesario, no se hace nada")
+        print("   ✗ la clave puede manejar claves, borrar el bucket o saltear el candado: no se hace nada")
         return False
     print("   ✓ solo este bucket, y alcanza para listar, leer y escribir")
+    return True
+
+
+def controlar_candado(s3, bucket):
+    """True si lo que se suba queda trabado como se decidio (23.73-A)."""
+    try:
+        regla = (s3.get_object_lock_configuration(Bucket=bucket)["ObjectLockConfiguration"]
+                 .get("Rule") or {}).get("DefaultRetention") or {}
+    except Exception as e:
+        print(f"   ✗ no pude ver el candado del bucket ({motivo(e)})")
+        return False
+    modo, dias = str(regla.get("Mode") or "").upper(), regla.get("Days") or 365 * (regla.get("Years") or 0)
+    if modo != MODO_CANDADO or not isinstance(dias, int) or dias < DIAS_CANDADO:
+        print(f"   ✗ el candado del bucket no es el decidido ({MODO_CANDADO.lower()}, {DIAS_CANDADO} dias o mas): "
+              + ("no hay uno puesto" if not modo else f"es {re.sub('[^A-Z]', '', modo)[:12].lower()}, {dias if isinstance(dias, int) else '?'} dias"))
+        return False
+    print(f"   ✓ candado del bucket: {modo.lower()}, {dias} dias para todo lo que se suba")
     return True
 
 
@@ -195,7 +221,7 @@ class Avisos:
                 print("   ✗ ... hay mas: se cuentan, no se listan")
 
 
-def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, ahora=None):
+def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, ahora=None, primera=False):
     alarma = Avisos()
     r2, b2 = {}, {}
     print("▸ Comparar los dos lados")
@@ -209,6 +235,9 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
              for k in listar(origen, borigen, "") if not k.startswith(FIJOS + MOVILES)}
     for c in sorted(otros):
         alarma(f"hay algo en el original que este programa NO copia: {c} (sumarlo a FIJOS o a MOVILES)")
+    ajenos = sum(1 for k in listar(copia, bcopia, "") if not k.startswith(FIJOS + MOVILES) and k not in PRUEBAS)
+    if ajenos:
+        alarma(f"hay {ajenos} archivo(s) en la copia que este programa no subio (fuera de sus carpetas)")
     ciegos = [k for k in r2 if k in b2 and not (es_md5(r2[k][1]) and es_md5(b2[k][1]))]
     if ciegos:
         alarma(f"{len(ciegos)} archivos sin etag MD5 en algun lado: se compararon SOLO por tamanio")
@@ -222,9 +251,9 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
         alarma(f"ORIGINAL Y COPIA NO COINCIDEN (no se pisa nada): {k} · original {r2[k][0]} bytes, copia {b2[k][0]}")
     for k in sorted(k for k in b2 if k.startswith(FIJOS) and k not in r2):
         alarma(f"DESAPARECIO DEL ORIGINAL (la copia lo tiene): {k}")
-    # En la primera copia falta todo, y si se corta falta una parte: eso no es
-    # una alarma. Con mas de la mitad ya copiada, que falte uno viejo si lo es.
-    if sum(k in b2 for k in fijos) * 2 > len(fijos):
+    # En la primera copia falta todo, y si se corta falta una parte: para eso
+    # esta --primera. Despues, que falte uno viejo es siempre una alarma.
+    if not primera:
         limite = (ahora or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=DIAS_VIEJO)
         for k in faltan:
             if r2[k][2] and r2[k][2] < limite:
@@ -296,7 +325,7 @@ def correr(origen, borigen, copia, bcopia, seco=False, todo=False, hoy=None, aho
 
 
 def main(argv):
-    raros = [a for a in argv if a not in ("--seco", "--todo")]
+    raros = [a for a in argv if a not in ("--seco", "--todo", "--primera")]
     if raros:
         print(f"✗ opcion desconocida: {' '.join(raros)}")
         return 2
@@ -313,10 +342,15 @@ def main(argv):
     print("GUARISMO · Segunda copia de la boveda · " + ("SECO" if seco else "copia"))
     if not controlar_clave(e("B2_KEY_ID"), e("B2_APP_KEY"), e("B2_BUCKET")):
         return 1
-    return correr(cliente(e("R2_ENDPOINT"), e("R2_ACCESS_KEY_ID"), e("R2_SECRET_ACCESS_KEY")),
-                  e("R2_BUCKET") or "guarismo-crudo",
-                  cliente(e("B2_ENDPOINT"), e("B2_KEY_ID"), e("B2_APP_KEY")), e("B2_BUCKET"),
-                  seco, todo)
+    copia = cliente(e("B2_ENDPOINT"), e("B2_KEY_ID"), e("B2_APP_KEY"))
+    trabado = controlar_candado(copia, e("B2_BUCKET"))
+    if not trabado and not seco:
+        print("   sin el candado no se copia nada")
+        return 1
+    rc = correr(cliente(e("R2_ENDPOINT"), e("R2_ACCESS_KEY_ID"), e("R2_SECRET_ACCESS_KEY")),
+                e("R2_BUCKET") or "guarismo-crudo", copia, e("B2_BUCKET"), seco, todo,
+                primera="--primera" in argv)
+    return rc if trabado else 1
 
 
 if __name__ == "__main__":
