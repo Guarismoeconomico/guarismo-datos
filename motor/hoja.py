@@ -520,6 +520,10 @@ def armar_hoja(resultado):
         raise ErrorHoja("el asof.json no tiene la forma conocida (as_of, o fecha_1/fecha_2/comparacion)")
 
     serie, periodo = _pedir(rs[0], "serie", "fecha 1"), _pedir(rs[0], "periodo", "fecha 1")
+    if str(serie).startswith("indec_"):
+        # Paso 2 de 5 (16-dic-2026): el as-of ya lee el Excel del INDEC, pero la
+        # hoja todavia no tiene sus textos ni sus dos pruebas. Ni la de hueco.
+        raise ErrorHoja(f"la hoja todavia no emite series del Excel del INDEC ({serie!r:.40})")
     for r in rs[1:]:
         if _pedir(r, "serie", "fecha 2") != serie or _pedir(r, "periodo", "fecha 2") != periodo:
             raise ErrorHoja("las dos fechas no piden la misma serie y el mismo periodo")
