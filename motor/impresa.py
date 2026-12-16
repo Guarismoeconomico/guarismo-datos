@@ -89,11 +89,16 @@ import hoja as motor_hoja  # noqa: E402  (motor/hoja.py: la misma plantilla y lo
 VENTANILLA = "https://guarismo.com.ar/verificar/"
 VENTANILLA_VISIBLE = "guarismo.com.ar/verificar"
 ESQUEMA_PAQUETE = "guarismo.paquete/1"
+ESQUEMA_PAQUETE_INDEC = "guarismo.paquete/2"
 # Plantillas de hoja.py que esta pagina sabe dibujar. Una plantilla nueva
 # entra aca a mano, despues de mirar la hoja impresa (regla: la ventanilla y
 # la impresa suman la version nueva y conservan las viejas).
-PLANTILLAS = ("plantilla-2026-12-13d",)
+PLANTILLAS = ("plantilla-2026-12-13d", motor_hoja.PLANTILLA_INDEC)
 VERSION = "impresa-2026-12-13e"
+# Las hojas del Excel del INDEC (23.67-A) muestran las dos pruebas: un renglon
+# mas en el origen y una linea por prueba en la cadena. Llevan su version
+# aparte para que las de datos.gob sigan dando la misma pagina, byte por byte.
+VERSION_INDEC = "impresa-indec-2026-12-16a"
 # Dos estilos para que el socio comercial elija (13-dic): "archivo" (membrete
 # sobrio) y "tabla" (el del boceto de julio, con los textos de hoy).
 ESTILOS = ("archivo", "tabla")
@@ -117,6 +122,11 @@ TXT_GUARDAR = "Guardar el paquete de prueba"
 TXT_GUARDAR_NOTA = ("Lleva la prueba de esta hoja: el archivo capturado, los anclajes, la "
                     "cadena y el sello. Con ese archivo, la hoja se puede comprobar en la "
                     "ventanilla cuando se quiera.")
+TXT_GUARDAR_NOTA_INDEC = ("Lleva la prueba de esta hoja: {planilla} del INDEC y {registro}, con sus "
+                          "anclajes y sus sellos. Con ese archivo, la hoja se puede comprobar en la "
+                          "ventanilla cuando se quiera.")
+TXT_GUARDAR_NOTA_SIN = ("Lleva la hoja digital. {dia} hay una captura válida, así que no hay "
+                        "archivos para comprobar.")
 # Pie de cada pagina impresa: si la hoja ocupa dos paginas y se separan,
 # cada una dice de que hoja es.
 TXT_PIE = "GUARISMO · Hoja de archivo · huella {sha}"
@@ -214,15 +224,33 @@ def comprobar_contra_asof(datos_hoja, datos_asof):
         raise ErrorImpresa("la hoja no es la que motor/hoja.py arma con ese asof.json")
 
 
-def comprobar_paquete(datos_paquete, datos_hoja, sha):
+def es_indec(hoja):
+    return hoja.get("plantilla") == motor_hoja.PLANTILLA_INDEC
+
+
+def nota_guardar(hoja):
+    """Que lleva el paquete de ESTA hoja, para el boton de guardar."""
+    if not es_indec(hoja):
+        return TXT_GUARDAR_NOTA
+    con = [c for c in hoja["capturas"] if c.get("resultado") in RESULTADOS_CON]
+    if not con:
+        return TXT_GUARDAR_NOTA_SIN.format(
+            dia="Ese día no" if len(hoja["capturas"]) == 1 else "En ninguno de los dos días")
+    return TXT_GUARDAR_NOTA_INDEC.format(
+        planilla="la planilla" if len({c["objeto"] for c in con}) == 1 else "las dos planillas",
+        registro=("el registro de la descarga" if len({c["registro"]["objeto"] for c in con}) == 1
+                  else "los registros de las dos descargas"))
+
+
+def comprobar_paquete(datos_paquete, datos_hoja, sha, esquema=ESQUEMA_PAQUETE):
     if len(datos_paquete) > MAX_PAQUETE:
         raise ErrorImpresa("paquete demasiado grande")
     try:
         p = json.loads(datos_paquete.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as x:
         raise ErrorImpresa(f"paquete ilegible: {x}")
-    if not isinstance(p, dict) or p.get("esquema") != ESQUEMA_PAQUETE:
-        raise ErrorImpresa("no es un paquete guarismo.paquete/1")
+    if not isinstance(p, dict) or p.get("esquema") != esquema:
+        raise ErrorImpresa(f"no es un paquete {esquema}")
     if not isinstance(p.get("hoja"), str) or p["hoja"].encode("utf-8") != datos_hoja:
         raise ErrorImpresa("el paquete trae otra hoja")
     if p.get("hoja_sha256") != sha:
@@ -273,6 +301,23 @@ def tarjeta_captura(cap, hecho):
     return f'<section class="captura hueco">{cabeza}<p class="hecho">{e(hecho)}</p></section>'
 
 
+def bloque_origen_indec(cap, origen):
+    """Los cinco renglones de la hoja y, en letra chica, las dos pruebas."""
+    if origen is None:
+        return ""
+    lineas = "".join(f"<p>{e(origen[k])}</p>"
+                     for k in ("fuente", "capturada_de", "clase", "descarga", "sello"))
+    p, g = cap["planilla"], cap["registro"]
+    datos = (("Planilla", cap["objeto"]), ("Huella de la planilla", cap["sha256_objeto"]),
+             ("Anclaje de la planilla", p["anclaje"] or "—"),
+             ("Registro de la descarga", g["objeto"]), ("Huella del registro", g["sha256_objeto"]),
+             ("Anclaje del registro", g["anclaje"] or "—"),
+             ("Huella de la serie", cap["huella_serie"]))
+    chica = '<dl class="chica">' + "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in datos) + "</dl>"
+    fecha = motor_hoja._fecha_larga(cap["fecha"])
+    return f'<div class="origen"><h3>Captura del {e(fecha)}</h3>{lineas}{chica}</div>'
+
+
 def bloque_origen(cap, origen):
     if origen is None:
         return ""
@@ -288,18 +333,27 @@ def bloque_origen(cap, origen):
 
 def cadena_svg(hoja):
     """Captura → sello diario → se ancla en Bitcoin, con las fechas que dice
-    la hoja. Los dos primeros tramos son hechos de la hoja (fecha de captura
+    la hoja. En las hojas del Excel del INDEC, una linea por la planilla (dia en
+    que se guardo) y otra por el registro de la descarga. Los dos primeros tramos son hechos de la hoja (fecha de captura
     y dia de sello). El ultimo NO: la hoja no sabe si el .ots ya esta
     confirmado (puede estar pendiente al imprimir; la corrida 49111095043
     dio PENDIENTE para la captura 2). Por eso va punteado, con el nudo hueco
     y en gris, y dice lo mismo que el texto de la hoja: "se ancla en Bitcoin"."""
-    pasos = []
+    pasos, dibujadas = [], set()
     for cap in hoja["capturas"]:
-        if cap.get("resultado") in RESULTADOS_CON:
-            pasos.append((cap["fecha"], cap.get("dia_de_sello")))
+        if cap.get("resultado") in RESULTADOS_CON and not es_indec(hoja):
+            pasos.append(("captura", cap["fecha"], cap.get("dia_de_sello")))
+        elif cap.get("resultado") in RESULTADOS_CON:
+            # Una linea por prueba, cada una con su sello. La misma planilla
+            # en las dos capturas se dibuja una sola vez.
+            if cap["objeto"] not in dibujadas:
+                dibujadas.add(cap["objeto"])
+                pasos.append(("planilla", cap["planilla"]["guardada_arg"][:10],
+                              cap["planilla"]["dia_de_sello"]))
+            pasos.append(("registro", cap["fecha"], cap["registro"]["dia_de_sello"]))
     # Sin ninguna captura sellada no hay cadena que dibujar (el origen ya dice
     # "Todavia sin sello diario de Guarismo").
-    if not any(sello for _, sello in pasos):
+    if not any(sello for _, _, sello in pasos):
         return ""
 
     def corta(iso):
@@ -308,14 +362,14 @@ def cadena_svg(hoja):
 
     filas = []
     y = 8
-    for captura, sello in pasos:
+    for que, captura, sello in pasos:
         if not sello:
             # Auditoria 7: la captura sin sello no desaparece de la cadena.
             filas.append(
                 f'<line x1="6" y1="{y}" x2="150" y2="{y}" class="hilo-btc"/>'
                 f'<circle cx="6" cy="{y}" r="3.5" class="nudo"/>'
                 f'<circle cx="150" cy="{y}" r="3.5" class="hueco"/>'
-                f'<text x="2" y="{y + 12}">captura {e(corta(captura))}</text>'
+                f'<text x="2" y="{y + 12}">{que} {e(corta(captura))}</text>'
                 f'<text x="150" y="{y + 12}" text-anchor="middle">{e(TXT_CADENA_SIN_SELLO)}</text>')
             y += 26
             continue
@@ -325,7 +379,7 @@ def cadena_svg(hoja):
             f'<circle cx="6" cy="{y}" r="3.5" class="nudo"/>'
             f'<circle cx="150" cy="{y}" r="3.5" class="nudo"/>'
             f'<circle cx="316" cy="{y}" r="5" class="hueco"/>'
-            f'<text x="2" y="{y + 12}">captura {e(corta(captura))}</text>'
+            f'<text x="2" y="{y + 12}">{que} {e(corta(captura))}</text>'
             f'<text x="150" y="{y + 12}" text-anchor="middle">sello {e(corta(sello))} (UTC)</text>'
             f'<text x="322" y="{y + 12}" text-anchor="end">se ancla en Bitcoin</text>')
         y += 26
@@ -674,7 +728,8 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete=None, estilo="archivo"):
     qr, version_qr = qr_svg(url)
     resultado_txt = t.get("resultado")
     notas = "".join(f'<p class="nota">{e(n)}</p>' for n in t["notas"])
-    origenes = "".join(bloque_origen(c, o) for c, o in zip(hoja["capturas"], t["origen"]))
+    origen_de = bloque_origen_indec if es_indec(hoja) else bloque_origen
+    origenes = "".join(origen_de(c, o) for c, o in zip(hoja["capturas"], t["origen"]))
     firma = bloque_firma(hoja, sha)
     # Pie de cada pagina impresa (CSS Paged Media, margin boxes). Solo texto
     # fijo y hex: nada que escapar dentro de las comillas de CSS.
@@ -747,7 +802,7 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete=None, estilo="archivo"):
         b64 = base64.b64encode(datos_paquete).decode("ascii")
         archivo = f"paquete-{sha[:12]}.json"
         digital = (f'<aside class="digital"><button type="button" id="guardar">{e(TXT_GUARDAR)}</button>'
-                   f'<p>{e(TXT_GUARDAR_NOTA)}</p>'
+                   f'<p>{e(nota_guardar(hoja))}</p>'
                    f'<p><a href="{e(url)}" rel="noopener noreferrer">{e(VENTANILLA_VISIBLE)}</a></p></aside>'
                    f'<script type="application/octet-stream" id="guarismo-paquete" '
                    f'data-archivo="{e(archivo)}">{b64}</script><script>{JS}</script>')
@@ -758,7 +813,7 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete=None, estilo="archivo"):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{e(CSP)}">
 <meta name="referrer" content="no-referrer">
-<meta name="generator" content="{e(VERSION)} · {e(estilo)}">
+<meta name="generator" content="{e(VERSION_INDEC if es_indec(hoja) else VERSION)} · {e(estilo)}">
 <meta name="guarismo-hoja-sha256" content="{e(sha)}">
 <title>Guarismo · Hoja de archivo · {e(sha[:12])}</title>
 <style>{CSS}{css_pagina}</style>
@@ -805,7 +860,8 @@ def main(argv):
         if args.get("paquete"):
             with open(args["paquete"], "rb") as f:
                 datos_paquete = f.read()
-            comprobar_paquete(datos_paquete, datos_hoja, sha)
+            comprobar_paquete(datos_paquete, datos_hoja, sha,
+                              ESQUEMA_PAQUETE_INDEC if es_indec(hoja) else ESQUEMA_PAQUETE)
         pagina = armar_pagina(hoja, datos_hoja, sha, datos_paquete, estilo).encode("utf-8")
         with open(args["salida"], "wb") as f:
             f.write(pagina)
