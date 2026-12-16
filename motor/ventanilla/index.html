@@ -199,7 +199,8 @@ function mostrar(r) {
     $("origen").replaceChildren(...(t.origen || []).filter((o) => o).map((o) => {
       const d = document.createElement("div");
       d.className = "origen";
-      d.append(...[o.fuente, o.capturada_de, o.clase, o.sello].map((x) => parrafo(x)));
+      // "descarga" va solo en las hojas del Excel del INDEC
+      d.append(...[o.fuente, o.capturada_de, o.clase, o.descarga, o.sello].filter((x) => x).map((x) => parrafo(x)));
       return d;
     }));
   }
@@ -214,6 +215,7 @@ function mostrar(r) {
     g.items.push(c);
   }
   const tituloGrupo = (rot) => rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
+    : /^sello \d/.test(rot) ? `Sello diario del ${fechaLarga(rot.slice(6))} (fecha UTC)`
     : fechas[rot] ? `Captura del ${fechaLarga(fechas[rot])}` : rot;
   $("lista").replaceChildren(...grupos.flatMap((g) => {
     const h = document.createElement("h3");
