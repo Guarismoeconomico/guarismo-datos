@@ -1,0 +1,73 @@
+name: Guarismo motor indec (manual, solo lectura)
+
+# Workflow MANUAL de motor/indec.py: el motor aprende a leer el Excel del
+# INDEC (consultas 23.32-A y 23.58-A). Paso 1 de 5: el lector y el indice.
+# NO tiene reloj y no lo va a tener.
+#
+# El disparo por "push" es SOLO para la rama de prueba motor-indec: un workflow
+# nuevo no se puede correr a mano hasta que esta en main. En main no hace nada.
+#
+# QUE HACE
+#   Lee todos los manifiestos diarios de boveda/indec, busca la captura del
+#   EMAE mensual de cada dia, controla el Excel guardado (sidecar, anclaje y
+#   manifiesto) y saca la serie. Imprime el resumen y el detalle por tramos, y
+#   deja el indice completo como archivo adjunto a la corrida.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas de motor-indice). NO lleva
+#   SUPABASE_*. El script lista y lee; el unico archivo que escribe es
+#   indice_indec.json, en la maquina de la corrida, que se adjunta.
+#
+# QUE MIRAR EN EL LOG
+#   · "integridad de los archivos: N/N" y "capturas con problema: 0".
+#   · "que ningun manifiesto nombra: 0" y "0 completos sin el".
+#   · RESUMEN: FALLIDA 0. Si hay FALLIDA, el motivo dice que cambio del Excel.
+#   · DETALLE: un tramo por edicion del INDEC.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "indec_emae_desest, indec_emae_original o indec_emae_tendencia"
+        required: true
+        default: "indec_emae_desest"
+  push:
+    branches: [motor-indec]
+    paths: [".github/workflows/motor-indec.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  indec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Leer el Excel del INDEC y armar su indice (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
+        run: python motor/indec.py --serie="$SERIE" --salida=indice_indec.json
+
+      - name: Adjuntar el indice a la corrida
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: indice-indec-${{ github.run_id }}
+          path: indice_indec.json
+          retention-days: 30
+          if-no-files-found: warn
