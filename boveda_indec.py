@@ -33,6 +33,13 @@ CINCO PATRONES DE URL — verificados el 3, el 4 y el 7-sep-2026
         eso es un patron aparte: el BCRA nombra por el mes del dato y el INDEC
         por el de publicacion. El REM de agosto salio el 4 de septiembre.
 
+    (g) Con el TRIMESTRE DEL DATO en romanos: cin_II_2026.xls, los cuadros
+        integrados de la balanza de pagos. Se escribe {trimdato} y lo
+        resuelve _trimestres_dato(). Es (c) AL REVES: el PIB nombra por el
+        mes de publicacion (sh_oferta_demanda_09_26) y la balanza por el
+        trimestre que mide (cin_II_2026, publicado en septiembre). Agregado
+        el 13-dic-2026 (consulta 23.29 -> A, paso 2). Testigo: CINROMANO.
+
     El patron (d) parecia imposible de cablear y por eso el ICA estaba anotado
     como mecanica D (scraping). No hace falta: se prueban los dias de la
     ventana de publicacion y el que no existe devuelve la pagina de error del
@@ -434,6 +441,21 @@ ARCHIVOS = {
         "ext": "xlsx",
         "desc": "Estimacion de la importacion de servicios digitales: base de datos "
                 "en xlsx de la pagina de balanza de pagos del INDEC. Nombre fijo.",
+    },
+    # Paso 2 (23.29-A): los cuadros integrados. Patron (g). El INDEC conserva
+    # TODAS las ediciones (verificado el 13-dic-2026: cin_I_2020, cin_IV_2022,
+    # cin_I_2024, cin_IV_2024 y las seis de 2025 y 2026 en el servidor), asi
+    # que la vieja no se pierde. Se baja todos los dias igual: si el INDEC
+    # retoca la edicion despues de publicarla (cin_II_2025: informe del
+    # 29-sep-2025, Last-Modified 3-oct-2025, un caso), la captura lo ve.
+    "bdp_cuadros_integrados": {
+        "url": "https://www.indec.gob.ar/ftp/cuadros/economia/cin_{trimdato}.xls",
+        "ext": "xls",
+        "desc": "Estadisticas integradas de balanza de pagos, posicion de inversion "
+                "internacional y deuda externa (rotulo de la pagina del INDEC al "
+                "13-dic-2026, junto a cin_II_2026.xls: 'Anios 2006-2026'). "
+                "Patron (g): el trimestre del dato va en el nombre, en numeros "
+                "romanos.",
     },
     "bdp_metodologia_23": {
         "url": "https://www.indec.gob.ar/ftp/cuadros/economia/bdp_pii_de_metodologia_23.pdf",
@@ -1059,6 +1081,33 @@ def _trimestres_publicacion(hoy=None):
     return salida
 
 
+ROMANOS = {3: "IV", 6: "I", 9: "II", 12: "III"}
+
+
+def _trimestres_dato(hoy=None):
+    """Los dos ultimos trimestres del dato de la balanza de pagos, como "II_2026".
+
+    El INDEC publica la balanza en marzo, junio, septiembre y diciembre, y el
+    nombre del cuadro lleva el TRIMESTRE QUE MIDE, en romanos:
+        marzo 2026      -> cin_IV_2025   (el cuarto trimestre del año anterior)
+        junio 2026      -> cin_I_2026
+        septiembre 2026 -> cin_II_2026
+        diciembre 2025  -> cin_III_2025
+    Verificado sobre esas cuatro ediciones el 13-dic-2026, con su
+    Last-Modified (27-mar, 24-jun, 29-sep-2026 y 23-dic-2025).
+
+    Se apoya en _trimestres_publicacion() para no tener dos calendarios: el
+    mes de publicacion es el mismo, solo cambia como se escribe. Mismos dos
+    candidatos y por la misma razon: hasta que sale el informe nuevo, el
+    vigente es el del trimestre anterior.
+    """
+    salida = []
+    for mm, aa in _trimestres_publicacion(hoy):
+        anio = 2000 + aa - (1 if mm == 3 else 0)
+        salida.append(f"{ROMANOS[mm]}_{anio}")
+    return salida
+
+
 def _dias_publicacion(hoy=None):
     """Los dias candidatos de publicacion, como (dd, mm, aa), en orden.
 
@@ -1215,6 +1264,8 @@ def urls_candidatas(url):
     """
     if "{mes3}" in url:
         return [url.replace("{mes3}", p) for p in _meses_dato()]
+    if "{trimdato}" in url:
+        return [url.replace("{trimdato}", t) for t in _trimestres_dato()]
     if "{trim}" in url:
         return [url.replace("{trim}", f"{mm:02d}_{aa:02d}")
                 for mm, aa in _trimestres_publicacion()]
