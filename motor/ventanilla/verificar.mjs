@@ -32,6 +32,21 @@
 // mismo, controla que el registro diga lo que dice la hoja, y sigue a los dos
 // por su anclaje y su cadena; cada sello se consulta afuera una sola vez.
 //
+// La hoja de "primera version" (guarismo.hoja/2, 23-dic-2026) viaja en el mismo
+// guarismo.paquete/2 y se comprueba con las mismas piezas. De cada captura que
+// la hoja nombra: que cada mes figura en su planilla con ese valor, que en la
+// planilla de la captura anterior no figura, y que cada punto del grafico es
+// el de su planilla. El eje del grafico se recalcula con la regla fija.
+// LIMITES PROPIOS de esa hoja: el paquete trae solo las capturas que la hoja
+// nombra. Que entre la captura anterior y la primera no hubo otra, que la mas
+// vieja es la primera del archivo y que en los dias del medio no hubo captura
+// lo afirma Guarismo. Con capturas verdaderas, salteando las del medio, se
+// arma una hoja falsa que cierra (medido el 23-dic-2026). Por eso, consulta
+// 23.88-A: mientras el paquete no traiga la prueba de continuidad (la cadena
+// de anclajes completa entre las dos capturas), esa parte queda
+// "no_comprobable" y el veredicto de esta hoja es, a lo sumo, PARCIAL. Un mes
+// sin primera version demostrada, o que no figura, tambien queda asi.
+//
 // LIMITES de COMPROBADA, en las dos: dice que lo que la hoja muestra de cada
 // captura es cierto. No dice que esa sea la unica captura del dia ni la ultima
 // (capturas_del_dia no se puede comprobar con el paquete), ni si el motor la
@@ -44,7 +59,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-16a";
+export const VERSION = "ventanilla-2026-12-23a";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
 const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
@@ -746,6 +761,437 @@ function dondeDifieren(a, b, ruta = "") {
     return null;
   }
   return ruta || "(raiz)";
+}
+
+// ---------------------------------------------------------------------------
+// La hoja de "primera version" (motor/hoja_primera.py: guarismo.hoja/2,
+// plantilla-primera-2026-12-23a), rehecha desde sus propios datos. Lo que se
+// puede deducir se deduce y no se copia: horas, fechas, dias del medio, si la
+// ausencia quedo sellada antes, la ventana y el eje del grafico, y todo el texto.
+// ---------------------------------------------------------------------------
+
+const HOJA_PRIMERA = "guarismo.hoja/2";
+export const PLANTILLA_PRIMERA = "plantilla-primera-2026-12-23a";
+const VENTANA_MESES = 24; // motor/primera.py: los meses del grafico
+const MAX_DIAS_MEDIO = 3700; // entre la captura anterior y la primera: mas de diez años no es una hoja
+const MAX_CIFRAS = 40, MAX_EXPONENTE = 400; // un numero del grafico: los de una planilla traen 17 cifras
+const MAX_MESES = 400;    // primera.py pide hasta 36; esto es solo un tope
+const LINEA = { indec_emae_original: "la serie original", indec_emae_desest: "la serie desestacionalizada",
+  indec_emae_tendencia: "la serie tendencia-ciclo" };
+// Los textos fijos de motor/hoja_primera.py, tal cual.
+const TXT_P = {
+  titulo: "GUARISMO · Hoja de primera versión",
+  presenta: "Guarismo guarda copias fechadas de datos que publican otros. No produce esos datos.",
+  definicion: "En esta hoja, la primera versión de un mes es el valor que traía la primera captura válida de Guarismo en la que ese mes figura, siempre que en la captura válida anterior todavía no figurara. Si hay algo guardado que no se puede usar para comprobarlo, esta hoja no entrega un valor. No es una afirmación sobre lo primero que publicó el INDEC: pudo haber otra versión entre las dos capturas, o en otra publicación.",
+  captura: "Una captura es una bajada de la planilla del INDEC con su fecha y hora. En cada una, Guarismo dejó un registro de la descarga. Si la planilla era distinta de la última guardada, la guardó; si no, comprobó que era idéntica.",
+  columnas: ["Mes", "Primera versión capturada", "No figuraba en la captura del", "Figura en la captura del"],
+  columnas_sellos: ["Captura", "Planilla", "Sello de la planilla (fecha UTC)", "Sello del registro (fecha UTC)"],
+  sin_valor: "esta hoja no entrega un valor",
+  sin_sello: "todavía sin sello",
+  sello: "Un sello prueba que lo sellado ya existía cuando se selló. La fecha y la hora de cada captura son las que anotó Guarismo en el registro.",
+  dibujo: "El gráfico es una ayuda para leer. Lo que se comprueba son los datos de la hoja, no el dibujo.",
+  alcance: "Esta hoja dice qué mostraba la serie en las capturas de Guarismo que nombra. No afirma que los valores sean correctos ni explica por qué pueden ser distintos entre una captura y otra.",
+};
+// Lo que la hoja dice de un mes sin primera version demostrada: una de las
+// cuatro frases de hoja_primera._motivo, y ninguna otra.
+const F_CAPTURA = `(?:[1-9]|[12]\\d|3[01]) de (?:${MESES.join("|")}) de 2\\d{3} a las (?:[01]\\d|2[0-3]):[0-5]\\d`;
+const MOTIVOS = new RegExp("^(?:ninguna captura anterior se puede usar" +
+  "|hay una planilla guardada que no tiene registro de la descarga" +
+  `|la captura del ${F_CAPTURA}, que (?:no se puede usar, llegaba hasta ese mes o más adelante|está en el medio, no se puede usar)` +
+  `|(?:las capturas del ${F_CAPTURA}(?:, del ${F_CAPTURA})? y del ${F_CAPTURA}|[1-9]\\d* capturas, entre la del ${F_CAPTURA} y la del ${F_CAPTURA})` +
+  ", que (?:no se pueden usar, llegaban hasta ese mes o más adelante|están en el medio, no se pueden usar))$");
+
+const mesLargo = (p) => periodoLargo(p, "R/P1M");
+const numeroMes = (p) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;
+const mayuscula = (t) => t[0].toUpperCase() + t.slice(1);
+const cubre = (c, p) => c.serie_desde <= p && p <= c.serie_hasta;
+const cuando = (c) => `${fechaLarga(c.fecha)} a las ${c.hora_arg}`;
+
+// hoja_primera._meses: "junio y julio de 2026", "diciembre de 2026 y enero de 2027"
+function mesesJuntos(periodos) {
+  const porAnio = new Map();
+  for (const p of periodos) {
+    const a = p.slice(0, 4);
+    if (!porAnio.has(a)) porAnio.set(a, []);
+    porAnio.get(a).push(MESES[Number(p.slice(5, 7)) - 1]);
+  }
+  const partes = [...porAnio].map(([a, m]) => `${enLista(m)} de ${a}`);
+  if (partes.length < 2 || [...porAnio.values()].every((m) => m.length === 1)) return enLista(partes);
+  return `${partes.slice(0, -1).join("; ")}${partes.length > 2 ? ";" : ","} y ${partes[partes.length - 1]}`;
+}
+
+// hoja_primera._pedidos
+function mesesPedidos(periodos) {
+  const n = periodos.length;
+  if (n > 6 && numeroMes(periodos[n - 1]) - numeroMes(periodos[0]) === n - 1) {
+    return `los ${n} meses que van de ${mesLargo(periodos[0])} a ${mesLargo(periodos[n - 1])}`;
+  }
+  return mesesJuntos(periodos);
+}
+
+// Los dias estrictamente entre dos fechas.
+function diasEntre(a, b) {
+  const [ya, ma, da] = dia(a), [yb, mb, db] = dia(b);
+  const fin = Date.UTC(yb, mb - 1, db), out = [];
+  for (let t = Date.UTC(ya, ma - 1, da) + 86400000; t < fin; t += 86400000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+// motor/eje.py (23.84-C), paso por paso, con enteros exactos (BigInt). Con los
+// numeros comunes de JavaScript el eje sale distinto en algunos casos (medido
+// el 23-dic-2026): por eso aca no hay ni un double.
+export function ejeDe(textos) {
+  const ps = textos.map(partesDecimal);
+  if (!ps.length) falta("no hay valores para dibujar");
+  if (ps.some((x) => x.dig.length > MAX_CIFRAS || Math.abs(x.exp) > MAX_EXPONENTE)) falta("hay un numero que no es el de una planilla");
+  let E1 = ps[0].exp, mayor = ps[0].exp;
+  for (const x of ps) { if (x.exp < E1) E1 = x.exp; if (x.exp > mayor) mayor = x.exp; }
+  E1 -= 1; // un digito de sobra: el 10% sale exacto
+  if (mayor - E1 > MAX_EXPONENTE) falta("valores de magnitudes que no se pueden dibujar juntas");
+  const abs = (n) => (n < 0n ? -n : n);
+  const piso = (a, b) => { const q = a / b; return a % b !== 0n && a < 0n ? q - 1n : q; }; // b > 0
+  const v = ps.map((x) => (x.neg ? -1n : 1n) * BigInt(x.dig) * 10n ** BigInt(x.exp - E1));
+  let lo = v[0], hi = v[0];
+  for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  // eje._elegir: valores que no son todos negativos, en unidades de 10^E1
+  const elegir = (lo_, hi_) => {
+    const minimo1 = (abs(lo_) > abs(hi_) ? abs(lo_) : abs(hi_)) / 10n;
+    const cuenta = hi_ - lo_ > minimo1 ? hi_ - lo_ : minimo1;
+    if (cuenta === 0n) return { E: 0, desde: 0n, hasta: 5n, paso: 1n }; // todos los valores son cero
+    const e = cuenta.toString().length - 1 + E1; // Decimal.adjusted()
+    const E = Math.min(E1, e - 2) - 2, f = 10n ** BigInt(E1 - E); // dos digitos mas: 1/4 y 1/20 salen exactos
+    const L = lo_ * f, H = hi_ * f, minimo = minimo1 * f;
+    let mejor = null;
+    for (let k = e - 2; k < e + 2; k++) {
+      for (const m of [1n, 2n, 5n]) {
+        const paso = m * 10n ** BigInt(k - E);
+        for (let n = 5n; n < 10n; n++) {
+          const alto = paso * n;
+          if (alto < minimo) continue;
+          let desde;
+          if (L < 0n) { // de los dos signos: el cero, adentro
+            desde = piso(L - alto * 5n / 100n, paso) * paso;
+            if (desde + alto < paso) continue;
+          } else {
+            desde = piso(L - alto / 4n, paso) * paso;
+            if (desde < 0n) desde = 0n;
+          }
+          if (desde + alto < H + alto * 5n / 100n) continue;
+          if (mejor === null || alto < mejor.alto || (alto === mejor.alto && n < mejor.n)) mejor = { alto, n, desde, paso };
+        }
+      }
+    }
+    if (mejor === null) falta("no hay un eje que cumpla la regla");
+    return { E, desde: mejor.desde, hasta: mejor.desde + mejor.alto, paso: mejor.paso };
+  };
+  let r;
+  if (hi <= 0n && lo < 0n) { // todos negativos o cero: la misma regla, espejada
+    const x = elegir(-hi, -lo);
+    r = { E: x.E, desde: -x.hasta, hasta: -x.desde, paso: x.paso };
+  } else r = elegir(lo, hi);
+  // eje._texto: sin exponente ni ceros de mas
+  const texto = (n) => {
+    let s = abs(n).toString();
+    if (r.E < 0) {
+      s = s.padStart(1 - r.E, "0");
+      let fin = s.length; // sin los ceros de mas del final de los decimales
+      while (fin > s.length + r.E && s[fin - 1] === "0") fin--;
+      s = s.slice(0, s.length + r.E) + (fin > s.length + r.E ? "." + s.slice(s.length + r.E, fin) : "");
+    } else if (s !== "0") s += "0".repeat(r.E);
+    return (n < 0n && s !== "0" ? "-" : "") + s;
+  };
+  const lineas = [];
+  for (let x = r.desde; x <= r.hasta; x += r.paso) lineas.push(texto(x));
+  const cortado = !(r.desde <= 0n && 0n <= r.hasta), desde = texto(r.desde), hasta = texto(r.hasta);
+  return { regla: "23.84-C", desde, hasta, paso: texto(r.paso), lineas, cortado,
+    frase: !cortado ? null : desde.startsWith("-") ? `El eje termina en ${conComa(hasta)}, no en cero.`
+      : `El eje empieza en ${conComa(desde)}, no en cero.` };
+}
+
+// Una captura de la hoja, rehecha (hoja_primera._captura). Devuelve tambien
+// sus horas en milisegundos, que no van a la hoja.
+function capturaPrimera(c, rotulo) {
+  const objeto = campo(c, "objeto", rotulo);
+  const h = horaUtc(campo(c, "capturado_utc", rotulo), `${rotulo}: la hora de la captura`);
+  const p = campo(c, "planilla", rotulo), g = campo(c, "registro", rotulo);
+  const planilla = pruebaEsperada(p, `${rotulo}: la planilla`), registro = pruebaEsperada(g, `${rotulo}: el registro`);
+  const hp = nombrada(NOMBRE_PLANILLA, objeto, "la planilla"), hg = nombrada(NOMBRE_REGISTRO, campo(g, "objeto", rotulo), "el registro");
+  if (hp.ms > h.ms) falta(`${rotulo}: la planilla es posterior a la captura`);
+  if (hg.ms > h.ms || h.ms > hg.ms + MAX_CORRIDA_MS) falta(`${rotulo}: el registro no es el de esta captura`);
+  for (const [x, t] of [[planilla, hp], [registro, hg]]) {
+    if (x.dia_de_sello !== null && x.dia_de_sello < t.utc.slice(0, 10)) falta(`${rotulo}: hay un sello anterior a lo que sella`);
+  }
+  // El sello de la captura es el mas tardio de los dos, o ninguno si a uno le falta.
+  const los2 = planilla.dia_de_sello !== null && registro.dia_de_sello !== null;
+  const ultimo = los2 ? (planilla.dia_de_sello > registro.dia_de_sello ? planilla.dia_de_sello : registro.dia_de_sello) : null;
+  // Cuando se armo ese sello: lo dice el sello, y se controla contra el (verificarPrimera).
+  const sellado = campo(c, "sellado_utc", rotulo);
+  if ((ultimo === null) !== (sellado === null)) falta(`${rotulo}: el sello y su hora no se corresponden`);
+  let selloMs = null;
+  if (sellado !== null) {
+    const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\+00:00$/.exec(esTexto(sellado) ? sellado : "");
+    if (!m) falta(`${rotulo}: la hora del sello tiene una forma desconocida`);
+    const t = horaUtc(m[1] + "Z", `${rotulo}: la hora del sello`);
+    if (t.utc.slice(0, 10) !== ultimo || t.ms < h.ms) falta(`${rotulo}: la hora del sello no cierra`);
+    selloMs = t.ms;
+  }
+  const desde = campo(c, "serie_desde", rotulo), hasta = campo(c, "serie_hasta", rotulo);
+  mesLargo(desde); mesLargo(hasta);
+  return { ms: h.ms, selloMs, cap: {
+    fecha: h.fecha, hora_arg: h.hora, capturado_arg: h.arg, capturado_utc: h.utc, objeto,
+    sha256_objeto: sha(campo(c, "sha256_objeto", rotulo), "sha256_objeto"),
+    huella_serie: sha(campo(c, "huella_serie", rotulo), "huella_serie"),
+    puntos_serie: entero(campo(c, "puntos_serie", rotulo), `${rotulo}: puntos_serie`, 1),
+    serie_desde: desde, serie_hasta: hasta, dia_de_sello: ultimo, sellado_utc: sellado,
+    planilla: { ...planilla, guardada_arg: hp.arg, guardada_en_esta_captura: hp.corrida === hg.corrida },
+    registro: { ...registro, objeto: g.objeto, url: URL_INDEC, sha256_objeto: sha(campo(g, "sha256_objeto", rotulo), "sha256 del registro") },
+  } };
+}
+
+// hoja_primera._nota_dias (23.83-A)
+function notaDias(dias) {
+  if (!dias.length) return null;
+  if (dias.length === 1) return `Del ${fechaLarga(dias[0])} no hay ninguna captura válida: Guarismo no puede decir si ese día ya figuraba.`;
+  const cuales = dias.length === 2 ? `Del ${fechaLarga(dias[0])} y del ${fechaLarga(dias[1])}`
+    : `Desde el ${fechaLarga(dias[0])} hasta el ${fechaLarga(dias[dias.length - 1])}, inclusive,`;
+  return `${cuales} no hay ninguna captura válida: Guarismo no puede decir si en esos días ya figuraba.`;
+}
+
+// hoja_primera._nota_sello (23.86-A)
+function notaSello(p, ca, cb) {
+  const misma = ca.fecha === cb.fecha;
+  const la = `la captura del ${fechaLarga(ca.fecha)}` + (misma ? ` a las ${ca.hora_arg}` : "");
+  const dias = new Set([ca, cb].flatMap((c) => [c.planilla.dia_de_sello, c.registro.dia_de_sello]));
+  let que;
+  if (ca.dia_de_sello === null) que = `${la} todavía no tiene los dos sellos.`;
+  else if (dias.size === 1) que = `las dos capturas tienen sello del mismo día, el ${fechaLarga(ca.dia_de_sello)}, posterior a ambas.`;
+  else if (ca.dia_de_sello === cb.dia_de_sello) que = `los sellos de las dos capturas recién se completaron el ${fechaLarga(ca.dia_de_sello)}, después de ambas.`;
+  else que = `los sellos de ${la} recién se completaron el ${fechaLarga(ca.dia_de_sello)}, después de la captura en la que el mes figura.`;
+  const donde = misma ? `en ${la}` : `el ${fechaLarga(ca.fecha)}`;
+  return `${mayuscula(mesLargo(p))}: ${que} Que ese mes todavía no figuraba ${donde} se apoya en el ` +
+    "registro de Guarismo, no en un sello anterior a la captura en la que figura.";
+}
+
+// hoja_primera._guardada: [dia, hora] en que se guardo la planilla de una captura
+function guardada(c, caps) {
+  const g = caps.find((x) => x.objeto === c.objeto && x.planilla.guardada_en_esta_captura);
+  return g ? [g.fecha, g.hora_arg] : [c.planilla.guardada_arg.slice(0, 10), c.planilla.guardada_arg.slice(11, 16)];
+}
+
+// hoja_primera._nota_planillas (23.80-A)
+function notaPlanillas(con, caps) {
+  if (con.length < 2) return null;
+  const por = new Map();
+  for (const m of con) {
+    const s = caps[m.figura].sha256_objeto;
+    if (!por.has(s)) por.set(s, []);
+    por.get(s).push(m);
+  }
+  if (por.size === con.length) return "Cada valor sale de una planilla distinta. Por eso esta hoja no calcula variaciones entre ellos.";
+  let que;
+  if (por.size === 1) que = "Todos los valores salen de la misma planilla.";
+  else {
+    const grupos = [...por.values()];
+    const juntos = grupos.filter((g) => g.length > 1), solos = grupos.filter((g) => g.length === 1).map((g) => g[0].periodo);
+    const cuandos = juntos.map((g) => guardada(caps[g[0].figura], caps));
+    const conHora = new Set(cuandos.map((x) => x[0])).size < cuandos.length;
+    const partes = [];
+    juntos.forEach((g, i) => {
+      const el = fechaLarga(cuandos[i][0]) + (conHora ? ` a las ${cuandos[i][1]}` : "");
+      const cuales = mesesJuntos(g.map((m) => m.periodo));
+      partes.push(partes.length ? `${cuales}, de la guardada el ${el}` : `${cuales} salen de la planilla guardada el ${el}`);
+    });
+    if (solos.length) partes.push(solos.length === 1 ? `${mesLargo(solos[0])}, de otra` : "los demás, cada uno de una planilla distinta");
+    que = mayuscula(partes.join("; ")) + ".";
+  }
+  return `${que} Esta hoja no calcula variaciones entre ellos.`;
+}
+
+// La hoja que arma motor/hoja_primera.py con los datos de esta hoja. Devuelve
+// { hoja, ms }: ms son las horas de cada captura, para comparar despues.
+export function hojaEsperadaPrimera(h) {
+  if (!h || typeof h !== "object" || Array.isArray(h)) falta("la hoja no es un objeto");
+  if (h.esquema !== HOJA_PRIMERA) falta("la hoja no tiene el esquema guarismo.hoja/2");
+  if (h.plantilla !== PLANTILLA_PRIMERA) falta(`esta ventanilla no conoce la plantilla ${String(h.plantilla).slice(0, 40)}`);
+  const pedido = campo(h, "pedido", "la hoja");
+  const serie = campo(pedido, "serie", "pedido"), periodos = campo(pedido, "periodos", "pedido");
+  if (!esTexto(serie) || !Object.hasOwn(SERIES_INDEC, serie)) falta("esta hoja es solo para las series del Excel del INDEC");
+  if (!Array.isArray(periodos) || !periodos.length || periodos.length > MAX_MESES) falta("la hoja no trae sus meses");
+  periodos.forEach((p, i) => {
+    if (!esTexto(p)) falta("mes con forma desconocida");
+    mesLargo(p);
+    if (i && !(periodos[i - 1] < p)) falta("los meses se repiten o no estan en orden");
+  });
+  if (!Array.isArray(h.capturas) || !Array.isArray(h.meses) || h.meses.length !== periodos.length) falta("la hoja no trae un renglon por mes");
+  const leidas = h.capturas.map((c) => capturaPrimera(c, `captura del ${String(c && c.capturado_utc).slice(0, 20)}`));
+  const caps = leidas.map((x) => x.cap);
+  caps.forEach((c, i) => { // en orden, y ninguna repetida (hoja_primera._Capturas)
+    const a = i ? caps[i - 1] : null;
+    if (a && !(a.capturado_utc < c.capturado_utc || (a.capturado_utc === c.capturado_utc && a.registro.objeto < c.registro.objeto))) falta("las capturas no estan en orden");
+  });
+  const usadas = new Set();
+  const lugar = (m, k) => {
+    const n = campo(m, k, "un mes");
+    if (!Number.isSafeInteger(n) || n < 0 || n >= caps.length) falta("un mes nombra una captura que no esta en la hoja");
+    usadas.add(n);
+    return n;
+  };
+  const meses = h.meses.map((m, i) => {
+    const p = periodos[i], res = campo(m, "resultado", p);
+    if (campo(m, "periodo", p) !== p) falta("los renglones no son los de los meses pedidos");
+    if (res === "PRIMERA") {
+      const a = lugar(m, "no_figuraba"), b = lugar(m, "figura"), ca = caps[a], cb = caps[b];
+      const valor = campo(m, "valor", p);
+      partesDecimal(valor);
+      if (!(leidas[a].ms < leidas[b].ms)) falta(`${p}: la anterior no es anterior`);
+      if (cubre(ca, p) || !cubre(cb, p)) falta(`${p}: hasta donde llegaba cada planilla no cierra`);
+      if (ca.sha256_objeto === cb.sha256_objeto) falta(`${p}: las dos capturas son la misma planilla`);
+      if (leidas[b].ms - leidas[a].ms > MAX_DIAS_MEDIO * 86400000) falta(`${p}: las dos capturas estan demasiado lejos`);
+      return { periodo: p, resultado: res, valor, no_figuraba: a, figura: b, dias_sin_captura: diasEntre(ca.fecha, cb.fecha),
+        ausencia_sellada_antes: leidas[a].selloMs !== null && leidas[a].selloMs < leidas[b].ms };
+    }
+    if (res === "YA_ESTABA" || res === "NO_DEMOSTRADA") {
+      const b = lugar(m, "figura");
+      if (!cubre(caps[b], p)) falta(`${p}: la captura en la que figura no cierra`);
+      if (res === "YA_ESTABA") return { periodo: p, resultado: res, figura: b };
+      const motivo = campo(m, "motivo", p);
+      if (!esTexto(motivo) || !MOTIVOS.test(motivo)) falta(`${p}: motivo desconocido`);
+      return { periodo: p, resultado: res, figura: b, motivo };
+    }
+    if (res !== "NO_FIGURA") falta(`${p}: resultado desconocido`);
+    const ultima = campo(m, "ultima_captura", p);
+    dia(ultima, "ultima captura");
+    if (caps.some((c) => c.fecha > ultima)) falta(`${p}: la ultima captura no es la ultima`);
+    return { periodo: p, resultado: res, ultima_captura: ultima };
+  });
+  if (usadas.size !== caps.length) falta("la hoja trae una captura que ningun mes usa");
+  // hoja_primera._cruces: una misma planilla dice lo mismo en todas las capturas
+  // que la nombran, la guardo una sola, y un mismo sello tiene una sola hora.
+  const porObjeto = new Map(), porHuella = new Map(), porSello = new Map(), guardaron = new Set();
+  const unico = (mapa, k, v, que) => { if (!mapa.has(k)) mapa.set(k, v); else if (mapa.get(k) !== v) falta(que); };
+  for (const c of caps) {
+    const contenido = canonPython([c.sha256_objeto, c.huella_serie, c.puntos_serie, c.serie_desde, c.serie_hasta]);
+    const { guardada_en_esta_captura: guardo, ...prueba } = c.planilla;
+    unico(porObjeto, c.objeto, contenido + canonPython(prueba), "una misma planilla con datos distintos en dos capturas");
+    unico(porHuella, c.sha256_objeto, contenido, "una misma planilla con datos distintos en dos capturas");
+    if (guardo) { if (guardaron.has(c.objeto)) falta("dos capturas dicen haber guardado la misma planilla"); guardaron.add(c.objeto); }
+    if (c.puntos_serie !== numeroMes(c.serie_hasta) - numeroMes(c.serie_desde) + 1) falta("la cantidad de meses de una planilla no cierra");
+    if (c.dia_de_sello !== null) unico(porSello, c.dia_de_sello, c.sellado_utc, "un mismo sello con dos horas distintas");
+  }
+  for (const m of meses) { // hoja_primera._cruces: un mes figura por primera vez en SU captura
+    const primera = caps.findIndex((c) => cubre(c, m.periodo));
+    if (primera !== (m.figura ?? -1)) falta(`${m.periodo}: no cierra con las demas capturas de la hoja`);
+    // Sin ninguna captura valida antes: tiene que ser la mas vieja de la hoja.
+    if ((m.resultado === "YA_ESTABA" || (m.resultado === "NO_DEMOSTRADA" && m.motivo === "ninguna captura anterior se puede usar"))
+      && caps[m.figura].capturado_utc !== caps[0].capturado_utc) falta(`${m.periodo}: una captura sin ninguna valida antes no es la primera de la hoja`);
+    if (m.resultado === "PRIMERA" && leidas.some((x) => leidas[m.no_figuraba].ms < x.ms && x.ms < leidas[m.figura].ms)) falta(`${m.periodo}: hay otra captura de la hoja entre las dos`);
+  }
+  const con = meses.filter((m) => m.resultado === "PRIMERA");
+
+  // El grafico: la ventana sale de los meses (motor/primera.py), las lineas de
+  // las planillas que trajeron una primera version, y el eje, de la regla fija.
+  let grafico = null, textoGrafico = null;
+  if (!con.length) {
+    if (campo(h, "grafico", "la hoja") !== null) falta("hay un grafico y ningun mes con valor");
+  } else {
+    const g = campo(h, "grafico", "la hoja"), hasta = con[con.length - 1].periodo;
+    const n0 = numeroMes(hasta) - (VENTANA_MESES - 1);
+    const ventana = `${String(Math.floor(n0 / 12)).padStart(4, "0")}-${String(n0 % 12 + 1).padStart(2, "0")}-01`;
+    const desde = con[0].periodo < ventana ? con[0].periodo : ventana;
+    mesLargo(desde);
+    const lineasHoja = campo(g, "lineas", "grafico");
+    const huellas = [...new Set(con.map((m) => caps[m.figura].sha256_objeto))];
+    if (!Array.isArray(lineasHoja) || lineasHoja.length !== huellas.length) falta("las lineas no son las de las planillas de la hoja");
+    const valores = new Map(), todos = [];
+    const lineas = huellas.map((s, j) => {
+      const c = caps.findIndex((x, i) => x.sha256_objeto === s && con.some((m) => m.figura === i));
+      const puntos = campo(lineasHoja[j], "puntos", "una linea");
+      const fin = hasta < caps[c].serie_hasta ? hasta : caps[c].serie_hasta;
+      if (!Array.isArray(puntos) || puntos.length !== numeroMes(fin) - numeroMes(desde) + 1) falta("a una linea le faltan o le sobran meses");
+      const de = new Map();
+      const copia = puntos.map((x, k) => {
+        if (!Array.isArray(x) || x.length !== 2 || !esTexto(x[0]) || numeroMes(x[0]) !== numeroMes(desde) + k) falta("a una linea le faltan o le sobran meses");
+        mesLargo(x[0]);
+        partesDecimal(x[1]);
+        de.set(x[0], x[1]);
+        todos.push(x[1]);
+        return [x[0], x[1]];
+      });
+      valores.set(s, de);
+      return { captura: c, puntos: copia };
+    });
+    for (const m of con) {
+      if (valores.get(caps[m.figura].sha256_objeto).get(m.periodo) !== m.valor) falta(`${m.periodo}: el valor no es el de la linea dibujada`);
+    }
+    grafico = { desde, hasta, lineas, eje: ejeDe(todos) };
+    // hoja_primera._texto_grafico
+    const una = lineas.length === 1;
+    const sin = meses.filter((m) => m.resultado !== "PRIMERA" && lineas.some((l) => l.puntos.some((x) => x[0] === m.periodo))).map((m) => m.periodo);
+    const mas = lineas.some((l) => caps[l.captura].serie_desde < desde || caps[l.captura].serie_hasta > hasta);
+    textoGrafico = [(una ? "La línea" : "Cada línea") + ` es ${LINEA[serie]} de una planilla del INDEC, tal como estaba cuando Guarismo la guardó. ` +
+      (con.length === 1 ? `El punto es la primera versión de ${mesLargo(con[0].periodo)}.` : "Cada punto es la primera versión de un mes."),
+    `El gráfico muestra de ${mesLargo(desde)} a ${mesLargo(hasta)}` + (!mas ? "." : una ? "; la planilla trae más meses." : "; las planillas traen más meses.")];
+    if (sin.length) textoGrafico.push(`${mayuscula(mesesPedidos(sin))} ${sin.length === 1 ? "aparece" : "aparecen"} en el gráfico, pero sin punto: esta hoja no entrega su primera versión.`);
+    if (grafico.eje.frase) textoGrafico.push(grafico.eje.frase);
+    textoGrafico.push(TXT_P.dibujo);
+  }
+
+  // hoja_primera._fila
+  const filas = meses.map((m) => {
+    const p = m.periodo;
+    if (m.resultado === "PRIMERA") {
+      return { mes: mesLargo(p), valor: conComa(m.valor), no_figuraba: cuando(caps[m.no_figuraba]), figura: cuando(caps[m.figura]),
+        nota: notaDias(m.dias_sin_captura) };
+    }
+    let nota;
+    if (m.resultado === "YA_ESTABA") {
+      const c = caps[m.figura], sola = caps.filter((k) => k.fecha === c.fecha).length === 1;
+      nota = `Ya figuraba en la primera captura válida de esta serie que tiene el archivo, la del ${fechaLarga(c.fecha)}` +
+        `${sola ? "" : ` a las ${c.hora_arg}`}. No hay una captura anterior en la que no figurara: ${TXT_P.sin_valor}.`;
+    } else if (m.resultado === "NO_DEMOSTRADA") {
+      nota = `Figura en la captura del ${cuando(caps[m.figura])}, pero Guarismo no puede demostrar que antes no figuraba: ${m.motivo}. ${mayuscula(TXT_P.sin_valor)}.`;
+    } else {
+      nota = `No figura con un valor en ninguna captura válida de Guarismo. La última captura válida es la del ${fechaLarga(m.ultima_captura)}.`;
+    }
+    return { mes: mesLargo(p), valor: null, no_figuraba: null, figura: null, nota };
+  });
+  // hoja_primera._nota_decimales (23.68-A)
+  let decimales = null;
+  if (con.length === 1) decimales = "El valor es el número completo que guarda la celda de la planilla. Al abrirla en Excel, puede verse con menos decimales.";
+  else if (con.length) {
+    const varias = new Set(con.map((m) => caps[m.figura].sha256_objeto)).size > 1;
+    decimales = "Los valores son los números completos que guardan las celdas de " + (varias ? "las planillas. Al abrirlas" : "la planilla. Al abrirla") + " en Excel, pueden verse con menos decimales.";
+  }
+  const sinSello = caps.some((c) => c.planilla.dia_de_sello === null || c.registro.dia_de_sello === null);
+  const texto = {
+    titulo: TXT_P.titulo,
+    numero: "Sin número de registro",
+    presentacion: TXT_P.presenta,
+    pregunta: `Primera versión capturada por Guarismo de la serie «${SERIES_INDEC[serie][0]}», para ${mesesPedidos(periodos)}`,
+    definicion: [TXT_P.definicion, TXT_P.captura],
+    columnas: TXT_P.columnas,
+    filas,
+    grafico: textoGrafico,
+    notas: ["Las horas son de Argentina (UTC−3). La unidad es Índice 2004=100.", notaPlanillas(con, caps), decimales].filter((x) => x),
+    origen: ["Fuente: Instituto Nacional de Estadística y Censos (INDEC)."].concat(caps.length
+      ? [`Capturada de: ${ORIGEN_INDEC.capturada_de}, ${ORIGEN_INDEC.sitio} (${ORIGEN_INDEC.bucket}).`,
+        `Guarismo tomó estos datos directamente del ${ORIGEN_INDEC.corto}, en la fecha y hora de cada captura.`] : []),
+    sellos: caps.length ? ["La planilla y el registro están incluidos en el sello diario de Guarismo de la fecha que muestra la tabla (UTC)" +
+      (sinSello ? `, salvo donde dice «${TXT_P.sin_sello}»` : "") + ". Los sellos se anclan en Bitcoin con OpenTimestamps.", TXT_P.sello] : [],
+    sellos_tardios: con.filter((m) => !m.ausencia_sellada_antes).map((m) => notaSello(m.periodo, caps[m.no_figuraba], caps[m.figura])),
+    columnas_sellos: TXT_P.columnas_sellos,
+    capturas: caps.map((c) => { // hoja_primera._texto_captura
+      const [d, hora] = guardada(c, caps);
+      const planilla = c.planilla.guardada_en_esta_captura ? "guardada en esta captura"
+        : d === c.fecha ? `idéntica a la guardada ese mismo día a las ${hora}` : `idéntica a la guardada el ${fechaLarga(d)}`;
+      const sello = (x) => (x.dia_de_sello ? fechaLarga(x.dia_de_sello) : TXT_P.sin_sello);
+      return { captura: cuando(c), planilla, sello_planilla: sello(c.planilla), sello_registro: sello(c.registro) };
+    }),
+    comprobar: TEXTO_COMPROBAR,
+    alcance: TXT_P.alcance,
+  };
+  return { ms: leidas.map((x) => x.ms), hoja: { esquema: HOJA_PRIMERA, plantilla: PLANTILLA_PRIMERA, tipo: "primera_version", registro: null,
+    pedido: { serie, periodos: [...periodos] }, capturas: caps, meses, grafico, texto } };
 }
 
 // ---------------------------------------------------------------------------
@@ -1489,9 +1935,24 @@ async function verificarAnclado(R, x, sello, finDe, controles) {
   return control(controles, R, `${x.que}_hora`, "ok", `${x.hora} son compatibles con la hora de subida que registró el anclaje.`, horas);
 }
 
+// Lo que una captura de la hoja de siempre (guarismo.hoja/1) dice de su planilla.
+function dichoIndec(cap, serie, periodo) {
+  return (puntos, huella) => {
+    const problemas = [], punto = puntos.find((p) => p[0] === periodo);
+    if (cap.resultado === "VALOR") {
+      if (!punto || punto[1] !== cap.valor) problemas.push(`para ${periodo} la planilla dice ${punto ? punto[1] : "(no esta)"} y la hoja ${cap.valor}`);
+    } else if (punto) problemas.push(`la planilla SI incluye ${periodo} y la hoja dice que no`);
+    return { problemas,
+      bien: cap.resultado === "VALOR" ? "El valor está en la planilla, tal cual figura en la hoja." : "La planilla no incluye ese período, como dice la hoja.",
+      detalle: `${serie} · ${periodo} → ${cap.valor ?? cap.resultado} · huella ${huella}` };
+  };
+}
+
+// Una captura que se apoya en dos archivos, la planilla y el registro. `dice`
+// compara lo que la hoja afirma con los puntos leidos de la planilla.
 // Devuelve lo que falta probar afuera: [{ dia, ms, utc }], un sello por archivo.
-async function verificarCapturaIndec(cap, paquete, hoja, finDe, controles) {
-  const R = cap.rotulo, g = cap.registro, serie = hoja.pedido.serie, periodo = hoja.pedido.periodo;
+async function verificarCapturaIndec(cap, R, serie, dice, paquete, finDe, controles) {
+  const g = cap.registro;
   const abrir = async (clave, huella, nombre, si, no) => {
     let b;
     try { b = base64ABytes(paquete.archivos[clave], MAX_GZ); } catch (e) {
@@ -1513,15 +1974,11 @@ async function verificarCapturaIndec(cap, paquete, hoja, finDe, controles) {
     if (huella !== cap.huella_serie) problemas.push("la huella de la serie no es la que cita la hoja");
     if (puntos.length !== cap.puntos_serie) problemas.push("la cantidad de puntos no coincide");
     if (puntos[0][0] !== cap.serie_desde || puntos[puntos.length - 1][0] !== cap.serie_hasta) problemas.push("el rango de la serie no coincide");
-    const punto = puntos.find((p) => p[0] === periodo);
-    if (cap.resultado === "VALOR") {
-      if (!punto || punto[1] !== cap.valor) problemas.push(`para ${periodo} la planilla dice ${punto ? punto[1] : "(no esta)"} y la hoja ${cap.valor}`);
-    } else if (punto) problemas.push(`la planilla SI incluye ${periodo} y la hoja dice que no`);
-    const bien = cap.resultado === "VALOR" ? "El valor está en la planilla, tal cual figura en la hoja."
-      : "La planilla no incluye ese período, como dice la hoja.";
+    const dicho = dice(puntos, huella);
+    problemas.push(...dicho.problemas);
     if (!control(controles, R, "valor", problemas.length ? "falla" : "ok",
-      problemas.length ? "Lo que dice la hoja NO coincide con la planilla." : bien,
-      problemas.length ? problemas.join("; ") : `${serie} · ${periodo} → ${cap.valor ?? cap.resultado} · huella ${huella}`)) return [];
+      problemas.length ? "Lo que dice la hoja NO coincide con la planilla." : dicho.bien,
+      problemas.length ? problemas.join("; ") : dicho.detalle)) return [];
   } catch (e) {
     control(controles, R, "valor", "falla", "No se pudo leer el valor dentro de la planilla.", String(e.message || e));
     return [];
@@ -1569,16 +2026,87 @@ async function verificarCapturaIndec(cap, paquete, hoja, finDe, controles) {
   return salida;
 }
 
-// Cada sello se comprueba afuera una sola vez, aunque lo usen varios archivos.
 async function verificarCapturasIndec(paquete, esperada, opciones, controles) {
+  const serie = esperada.pedido.serie, periodo = esperada.pedido.periodo;
   const con = esperada.capturas.filter((c) => RESULTADOS_CON.has(c.resultado));
-  controlarPaquete2(paquete, con);
+  await verificarConDosPruebas(paquete, con.map((cap) => ({ cap, R: cap.rotulo, dice: dichoIndec(cap, serie, periodo) })), serie, opciones, controles);
+}
+
+// La hoja de "primera version": cada captura que nombra, contra su planilla.
+async function verificarPrimera(paquete, hoja, opciones, controles) {
+  const serie = hoja.pedido.serie, lineas = hoja.grafico ? hoja.grafico.lineas : [];
+  for (const m of hoja.meses) {
+    if (m.resultado === "NO_DEMOSTRADA") {
+      control(controles, mesLargo(m.periodo), "motivo", "no_comprobable",
+        "Por qué no se puede demostrar la primera versión de ese mes no se puede comprobar con el paquete: la ventanilla comprueba capturas que existen.");
+    } else if (m.resultado === "NO_FIGURA") {
+      control(controles, mesLargo(m.periodo), "sin_captura", "no_comprobable",
+        "Que ese mes no figura en ninguna captura de Guarismo no se puede comprobar con el paquete: la ventanilla comprueba capturas que existen.");
+    }
+  }
+  if (hoja.capturas.length) {
+    control(controles, "hoja", "continuidad", "no_comprobable",
+      "Se comprueba cada captura que la hoja nombra. Que entre una captura y la siguiente no hubo otra, que la más vieja es la primera del archivo y que en los días del medio no hubo captura todavía no se puede comprobar con el paquete: lo afirma Guarismo.");
+  }
+  if (hoja.capturas.some((c) => c.dia_de_sello === null)) throw new Error("una captura de la hoja todavia no tiene sus dos sellos: no se puede comprobar");
+  const lista = hoja.capturas.map((cap, i) => {
+    const R = `captura del ${cuando(cap)}`;
+    // Lo que la hoja dice de ESTA captura: los meses que figuran en ella, los
+    // que todavia no figuraban, y los puntos de su linea en el grafico.
+    const dice = (puntos, huella) => {
+      const mapa = new Map(puntos), problemas = [], vistos = [];
+      for (const m of hoja.meses) {
+        const p = m.periodo;
+        if (m.figura === i) {
+          if (!mapa.has(p)) problemas.push(`la planilla no incluye ${p} y la hoja dice que si`);
+          else if (m.resultado !== "PRIMERA") vistos.push(`${p} figura`);
+          else if (mapa.get(p) !== m.valor) problemas.push(`para ${p} la planilla dice ${mapa.get(p)} y la hoja ${m.valor}`);
+          else vistos.push(`${p} → ${m.valor}`);
+        }
+        if (m.no_figuraba === i) {
+          if (mapa.has(p)) problemas.push(`la planilla SI incluye ${p} y la hoja dice que no`);
+          else vistos.push(`${p} no figura`);
+        }
+      }
+      let n = 0, mal = 0;
+      for (const l of lineas) {
+        if (l.captura !== i) continue;
+        for (const [p, v] of l.puntos) {
+          n++;
+          if (mapa.get(p) !== v && mal++ < 3) problemas.push(`el punto de ${p} del grafico no es el de la planilla`);
+        }
+      }
+      return { problemas, bien: "Lo que la hoja dice de esta captura coincide con la planilla.",
+        detalle: `${serie} · ${vistos.join(" · ")}${n ? ` · ${n} puntos del gráfico` : ""} · huella ${huella}` };
+    };
+    // La hora del sello que la hoja usa para decir "sellada antes" es la del sello.
+    const despues = () => {
+      let js = null;
+      try { js = JSON.parse(paquete.sellos[cap.dia_de_sello].json); } catch { js = null; }
+      const bien = js !== null && js.generado_utc === cap.sellado_utc;
+      control(controles, R, "sello_hora", bien ? "ok" : "falla",
+        bien ? "La hora del sello que usa la hoja es la que dice el sello diario." : "La hora del sello que usa la hoja NO es la que dice el sello diario.",
+        `sello del ${cap.dia_de_sello} · ${cap.sellado_utc}`);
+    };
+    return { cap, R, dice, despues };
+  });
+  await verificarConDosPruebas(paquete, lista, serie, opciones, controles);
+}
+
+// Cada sello se comprueba afuera una sola vez, aunque lo usen varios archivos.
+// lista: [{ cap, R, dice, despues? }]
+async function verificarConDosPruebas(paquete, lista, serie, opciones, controles) {
+  controlarPaquete2(paquete, lista.map((x) => x.cap));
   const cadenas = new Map(), sellados = []; // cada cadena se calcula una sola vez
   const finDe = (d) => {
     if (!cadenas.has(d)) cadenas.set(d, encadenar(paquete.sellos[d].cadena.previo, paquete.sellos[d].cadena.pasos));
     return cadenas.get(d);
   };
-  for (const cap of con) sellados.push(...await verificarCapturaIndec(cap, paquete, esperada, finDe, controles));
+  for (const x of lista) {
+    const suyos = await verificarCapturaIndec(x.cap, x.R, serie, x.dice, paquete, finDe, controles);
+    if (suyos.length && x.despues) x.despues();
+    sellados.push(...suyos);
+  }
   for (const d of [...new Set(sellados.map((x) => x.dia))].sort()) {
     const suyos = sellados.filter((x) => x.dia === d).sort((a, b) => a.ms - b.ms);
     const s = paquete.sellos[d];
@@ -1609,9 +2137,10 @@ export async function verificarPaquete(paquete, opciones = {}) {
         : "La hoja NO coincide con su huella.",
       `sha256 ${shaHoja}` + (esperado && esperado !== shaHoja ? ` · el QR dice ${esperado}` : ""));
     const leida = JSON.parse(paquete.hoja);
+    const primera = Boolean(leida) && leida.esquema === HOJA_PRIMERA;
     let esperada;
     try {
-      esperada = hojaEsperada(leida);
+      esperada = primera ? hojaEsperadaPrimera(leida).hoja : hojaEsperada(leida);
     } catch (e) {
       control(controles, "hoja", "texto", "falla", "La hoja NO tiene la forma de una hoja de Guarismo.", String(e.message || e));
       throw Object.assign(new Error("hoja"), { yaContado: true });
@@ -1628,9 +2157,10 @@ export async function verificarPaquete(paquete, opciones = {}) {
         control(controles, "hoja", "emision", "info",
           "Se comprobaron los datos de la hoja. Con el paquete solo no se puede saber si esta hoja la entregó Guarismo.");
       }
-      const indec = esperada.plantilla === PLANTILLA_INDEC;
+      const indec = primera || esperada.plantilla === PLANTILLA_INDEC;
       if (indec !== (paquete.esquema === "guarismo.paquete/2")) throw new Error("el paquete no es del tipo que corresponde a esta hoja");
-      for (const cap of esperada.capturas) {
+      if (primera) await verificarPrimera(paquete, esperada, op, controles);
+      for (const cap of primera ? [] : esperada.capturas) {
         if (RESULTADOS_SIN.has(cap.resultado)) {
           control(controles, cap.rotulo, "sin_captura", "no_comprobable",
             "Que ese día no hubo una captura válida no se puede comprobar con el paquete: la ventanilla comprueba capturas que existen.");
@@ -1640,7 +2170,7 @@ export async function verificarPaquete(paquete, opciones = {}) {
         const prueba = (Array.isArray(paquete.capturas) ? paquete.capturas : []).find((p) => p && p.rotulo === cap.rotulo);
         await verificarCaptura(cap, prueba, esperada, op, controles);
       }
-      if (indec) await verificarCapturasIndec(paquete, esperada, op, controles);
+      if (indec && !primera) await verificarCapturasIndec(paquete, esperada, op, controles);
     }
   } catch (e) {
     if (!e.yaContado) control(controles, "paquete", "paquete", "falla", "El paquete no se pudo leer.", String(e.message || e));
