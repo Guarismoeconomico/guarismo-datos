@@ -35,12 +35,16 @@ name: Guarismo motor primera version (manual, solo lectura)
 #   · La ventanilla: ningun control con ✗. INCOMPLETA es que un explorador de
 #     Bitcoin no contesto, y PENDIENTE, que un sello nuevo todavia no esta en
 #     Bitcoin: no son fallas de la hoja. Con NO_COMPROBADA la corrida sale en rojo.
-#   · La prueba de continuidad (23.88-A, primer paso): un renglon "continuidad"
-#     por cada mes con primera version, y "primera_del_archivo" por el mes que
-#     ya estaba. Con ✓, el detalle dice que anclajes miro y cuantos registros
-#     del INDEC listan. Con ~, el texto dice que le falta al paquete para
-#     probarlo: no es una falla. El renglon "historia" queda en ~ a proposito,
-#     y por eso el veredicto de esta hoja es PARCIAL.
+#   · El paquete: ademas de las capturas, una linea "para la prueba de
+#     continuidad" por cada planilla anterior o registro del medio que trae, y
+#     cuantos anclajes lleva y cuanto pesan (23.92-A: la cadena entera).
+#   · La prueba de continuidad (23.88-A): por cada mes con primera version, un
+#     renglon "continuidad" (entre las dos capturas no hubo otra) y uno
+#     "historia" (el mes no figuraba antes); por el mes que ya estaba,
+#     "primera_del_archivo". Con ✓, el detalle dice que anclajes miro. Con ~, el
+#     texto dice que le falta al paquete para probarlo: no es una falla. Si la
+#     ultima captura es de anoche, la continuidad de ese mes queda en ~ hasta
+#     que exista el anclaje de la noche siguiente, con su sello.
 
 on:
   workflow_dispatch:
