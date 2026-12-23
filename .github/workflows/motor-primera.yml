@@ -1,0 +1,82 @@
+name: Guarismo motor primera version (manual, solo lectura)
+
+# Workflow MANUAL de motor/primera.py: la busqueda de "primera version" del
+# informe R1 (consulta 23.78-A). NO tiene reloj y no lo va a tener.
+#
+# El disparo por "push" es SOLO para la rama de prueba primera-version: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada.
+#
+# QUE HACE
+#   Arma el indice de capturas, y para cada periodo pedido busca la primera
+#   captura en la que figura y comprueba que en la anterior no estaba. Vuelve a
+#   bajar esas dos. Imprime el resultado y lo adjunta a la corrida.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
+#   SUPABASE_*. El unico archivo que escribe es primera.json, en la maquina de
+#   la corrida, que se adjunta.
+#
+# QUE MIRAR EN EL LOG
+#   · "N capturas, N que sirven": si no son iguales, ver cuales no.
+#   · PRIMERA: la fecha de "figura en" tiene que ser la de una edicion NUEVA de
+#     la fuente, y "no figuraba en", la captura anterior a esa.
+#   · NO_DEMOSTRADA: que captura del medio no se pudo usar, y por que.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "indec_emae_desest, indec_emae_original, indec_emae_tendencia o una de datos.gob"
+        required: true
+        default: "indec_emae_desest"
+      periodos:
+        description: "AAAA-MM separados por coma. Vacio: los ultimos N"
+        required: false
+        default: ""
+      ultimos:
+        description: "Cuantos periodos, si no se piden por nombre (1 a 36)"
+        required: true
+        default: "5"
+  push:
+    branches: [primera-version]
+    paths: [".github/workflows/motor-primera.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  primera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Buscar la primera version de cada periodo (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
+          PERIODOS: ${{ inputs.periodos || '' }}
+          ULTIMOS: ${{ inputs.ultimos || '5' }}
+        run: python motor/primera.py --serie="$SERIE" --periodos="$PERIODOS" --ultimos="$ULTIMOS" --salida=primera.json
+
+      - name: Adjuntar el resultado a la corrida
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: primera-version-${{ github.run_id }}
+          path: primera.json
+          retention-days: 30
+          if-no-files-found: warn
