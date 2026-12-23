@@ -54,6 +54,17 @@ LAS SERIES DEL EXCEL DEL INDEC: guarismo.paquete/2 (23.65-A, 16-dic-2026)
     anclajes que habia estaban limpios).
     Las series de datos.gob siguen en guarismo.paquete/1, sin ningun cambio.
 
+LA HOJA DE "PRIMERA VERSION" (guarismo.hoja/2, 23-dic-2026)
+    Tambien viaja en un guarismo.paquete/2, armado igual: todas las capturas
+    que la hoja nombra llevan su planilla y su registro. Esa hoja no trae
+    "resultado" ni "rotulo" por captura: aca cada una se nombra por su fecha y
+    hora. Sin capturas (ningun mes figura), el paquete lleva solo la hoja.
+    LO QUE EL PAQUETE NO PUEDE PROBAR, porque haria falta la boveda entera: que
+    entre la captura anterior y la primera no haya otra captura, y que la
+    primera captura del archivo sea la primera. Tampoco viajan el registro de
+    un dia en que la descarga fallo ni la captura "que no se puede usar" de un
+    mes sin primera version demostrada. Todo eso lo afirma Guarismo.
+
 QUE NO HACE
     No escribe en R2, ni en Supabase, ni en el repo. Lleva solo R2_* (lectura).
     No publica el paquete: eso es la pieza 7 (enero, con SI explicito), en un
@@ -74,7 +85,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +103,11 @@ ESQUEMA = "guarismo.paquete/1"
 ESQUEMA_INDEC = "guarismo.paquete/2"
 INTERNO = re.compile(r"cloudflarestorage|x-amz-|awsaccesskeyid", re.IGNORECASE)
 CON_ARCHIVO = ("VALOR", "VACIO", "PERIODO_FUERA")
+# La hoja de "primera version" (motor/hoja_primera.py). Van escritos aca y no
+# importados: este archivo tiene que andar aunque ese no este.
+HOJA_PRIMERA = ("guarismo.hoja/2", "plantilla-primera-2026-12-23a")
+HORA_ARG = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2} ART$")
+PREFIJO_INDEC = "boveda/indec/"
 
 
 class ErrorPaquete(Exception):
@@ -152,22 +168,27 @@ def leer_sellos(raiz):
     return out
 
 
-def anclajes_del_tramo(s3, bucket, desde, hasta):
+def anclajes_del_tramo(s3, bucket, desde, hasta, memo=None):
     """[(generado_utc, clave, texto)] de los anclajes con generado_utc en
-    (desde, hasta], en orden. desde=None: desde el principio."""
-    tramo = []
-    for clave in sorted(c for c in listar(s3, bucket, PREFIJO_ANCLAJES) if c.endswith(".json")):
-        texto = _leer(s3, bucket, clave).decode("utf-8")
-        gen = _utc(json.loads(texto).get("generado_utc"))
-        if gen is None:
-            raise ErrorPaquete(f"anclaje sin generado_utc: {clave}")
-        if (desde is None or gen > desde) and gen <= hasta:
-            tramo.append((gen, clave, texto))
+    (desde, hasta], en orden. desde=None: desde el principio.
+    `memo` (un dict vacio la primera vez): para bajar los anclajes de R2 una
+    sola vez cuando un paquete arma varias cadenas."""
+    memo = {} if memo is None else memo
+    if "anclajes" not in memo:
+        todos = []
+        for clave in sorted(c for c in listar(s3, bucket, PREFIJO_ANCLAJES) if c.endswith(".json")):
+            texto = _leer(s3, bucket, clave).decode("utf-8")
+            gen = _utc(json.loads(texto).get("generado_utc"))
+            if gen is None:
+                raise ErrorPaquete(f"anclaje sin generado_utc: {clave}")
+            todos.append((gen, clave, texto))
+        memo["anclajes"] = todos
+    tramo = [a for a in memo["anclajes"] if (desde is None or a[0] > desde) and a[0] <= hasta]
     tramo.sort()
     return tramo
 
 
-def cadena_del_sello(s3, bucket, dia, sellos, rot):
+def cadena_del_sello(s3, bucket, dia, sellos, rot, memo=None):
     """(previo, pasos) de la cadena boveda que llega a la cabeza del sello de
     `dia`. Si la cadena recalculada no llega, ErrorPaquete."""
     if dia not in sellos or not sellos[dia][1]:
@@ -182,7 +203,7 @@ def cadena_del_sello(s3, bucket, dia, sellos, rot):
         if c and _utc(c["capturado_en"]) < cab_t:
             previo, previo_t = c["hash_cadena"], _utc(c["capturado_en"])
 
-    tramo = anclajes_del_tramo(s3, bucket, previo_t, cab_t)
+    tramo = anclajes_del_tramo(s3, bucket, previo_t, cab_t, memo)
     pasos = [{"clave": clave, "texto": texto} for _, clave, texto in tramo]
     if encadenar(previo, pasos) != cab["hash_cadena"]:
         raise ErrorPaquete(f"{rot}: la cadena recalculada no llega a la cabeza boveda "
@@ -262,12 +283,41 @@ def objetos_de(cap):
             ("registro", cap["registro"]["objeto"], cap["registro"]["sha256_objeto"])]
 
 
+def capturas_con_prueba(hoja):
+    """Las capturas de la hoja que llevan planilla y registro, con su rotulo."""
+    if hoja.get("esquema") == HOJA_PRIMERA[0]:
+        caps = hoja.get("capturas")
+        if not isinstance(caps, list):
+            raise ErrorPaquete("la hoja no trae su lista de capturas")
+        out = []
+        for c in caps:
+            # El rotulo va al log, que es publico: solo una fecha y hora, y la cierta.
+            arg = c.get("capturado_arg") if isinstance(c, dict) else None
+            utc = c.get("capturado_utc") if isinstance(c, dict) else None
+            t = _utc(utc) if isinstance(utc, str) and isinstance(arg, str) and HORA_ARG.match(arg) else None
+            if t is None or (t - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M ART") != arg:
+                raise ErrorPaquete("una captura de la hoja no trae bien su fecha y hora")
+            out.append({**c, "rotulo": f"captura del {arg}"})
+        # Los meses y las lineas del grafico nombran capturas por su lugar en la lista
+        g = hoja.get("grafico") or {}
+        lugares = [m.get(k) for m in hoja.get("meses") or [] for k in ("no_figuraba", "figura")
+                   if isinstance(m, dict) and k in m]
+        lugares += [x.get("captura") for x in (g.get("lineas") if isinstance(g, dict) else None) or []
+                    if isinstance(x, dict)]
+        if any(isinstance(n, bool) or not isinstance(n, int) or not 0 <= n < len(out) for n in lugares):
+            raise ErrorPaquete("la hoja nombra una captura que no esta en su lista")
+        return out
+    return [c for c in hoja["capturas"] if c.get("resultado") in CON_ARCHIVO]
+
+
 def pruebas_indec(s3, bucket, caps, sellos, raiz):
     """(archivos, sellos) del paquete/2."""
-    crudos, usados = {}, {}
+    crudos, usados, memo = {}, {}, {}
     for cap in caps:
         for que, clave, sha in objetos_de(cap):
             prueba, r = cap[que], f"{cap['rotulo']}, {que}"
+            if not (isinstance(clave, str) and clave.startswith(PREFIJO_INDEC)):
+                raise ErrorPaquete(f"{r}: no es un objeto de la boveda del INDEC")
             dia = prueba["dia_de_sello"]
             if not dia:
                 raise ErrorPaquete(f"{r}: todavia no tiene sello (pieza 7: no se emite sin sello)")
@@ -280,7 +330,7 @@ def pruebas_indec(s3, bucket, caps, sellos, raiz):
                 _controlar_interno(texto, r)
                 controlar_registro(texto, cap)
             if dia not in usados:
-                previo, pasos = cadena_del_sello(s3, bucket, dia, sellos, r)
+                previo, pasos = cadena_del_sello(s3, bucket, dia, sellos, r, memo)
                 for p in pasos:
                     _controlar_interno(p["texto"], f"el anclaje {p['clave']}")
                 usados[dia] = {**sello_y_ots(dia, sellos, raiz),
@@ -291,12 +341,14 @@ def pruebas_indec(s3, bucket, caps, sellos, raiz):
 
 def armar_paquete(s3, bucket, texto_hoja, raiz):
     hoja = json.loads(texto_hoja)
-    if not isinstance(hoja, dict) or hoja.get("esquema") != "guarismo.hoja/1":
+    if not isinstance(hoja, dict):
         raise ErrorPaquete("la hoja no tiene el esquema guarismo.hoja/1")
+    primera = (hoja.get("esquema"), hoja.get("plantilla")) == HOJA_PRIMERA
+    if hoja.get("esquema") != "guarismo.hoja/1" and not primera:
+        raise ErrorPaquete("la hoja no tiene un esquema y una plantilla que el paquete conozca")
     sellos = leer_sellos(raiz)
-    if hoja.get("plantilla") == PLANTILLA_INDEC:
-        archivos, usados = pruebas_indec(
-            s3, bucket, [c for c in hoja["capturas"] if c.get("resultado") in CON_ARCHIVO], sellos, raiz)
+    if primera or hoja.get("plantilla") == PLANTILLA_INDEC:
+        archivos, usados = pruebas_indec(s3, bucket, capturas_con_prueba(hoja), sellos, raiz)
         return {"esquema": ESQUEMA_INDEC, "hoja": texto_hoja, "hoja_sha256": _sha_texto(texto_hoja),
                 "archivos": archivos, "sellos": usados}
     capturas = [prueba_de_captura(s3, bucket, c, sellos, raiz)
@@ -343,8 +395,8 @@ def main(argv):
         f.write(datos)
     print(f"   hoja: sha256 {paquete['hoja_sha256']}")
     if paquete["esquema"] == ESQUEMA_INDEC:
-        for c in json.loads(texto_hoja)["capturas"]:
-            for que, clave, _ in objetos_de(c) if c.get("resultado") in CON_ARCHIVO else []:
+        for c in capturas_con_prueba(json.loads(texto_hoja)):
+            for que, clave, _ in objetos_de(c):
                 print(f"   · {c['rotulo']}, {que}: {clave} "
                       f"({len(base64.b64decode(paquete['archivos'][clave]))} bytes) · "
                       f"sello del {c[que]['dia_de_sello']}")
