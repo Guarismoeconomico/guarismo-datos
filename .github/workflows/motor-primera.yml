@@ -1,8 +1,8 @@
 name: Guarismo motor primera version (manual, solo lectura)
 
 # Workflow MANUAL de motor/primera.py y motor/hoja_primera.py: la busqueda de
-# "primera version" del informe R1 (23.78-A) y su hoja canonica (23.86-A). NO
-# tiene reloj y no lo va a tener.
+# "primera version" del informe R1 (23.78-A), su hoja canonica (23.86-A) y su
+# paquete de prueba (motor/paquete.py). NO tiene reloj y no lo va a tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba primera-version: un
 # workflow nuevo no se puede correr a mano hasta que esta en main. En main no
@@ -12,13 +12,15 @@ name: Guarismo motor primera version (manual, solo lectura)
 #   Arma el indice de capturas, y para cada periodo pedido busca la primera
 #   captura en la que figura y comprueba que en la anterior no estaba. Vuelve a
 #   bajar esas dos. Con ese resultado arma la hoja canonica (solo si la serie es
-#   del Excel del INDEC). Imprime todo y lo adjunta a la corrida.
-#   LA HOJA ES DE PRUEBA: no se entrega hasta que la ventanilla sepa comprobarla.
+#   del Excel del INDEC) y el paquete con su prueba: las planillas, los
+#   registros, los anclajes y los sellos. Imprime todo y lo adjunta a la corrida.
+#   LA HOJA Y EL PAQUETE SON DE PRUEBA: no se entregan hasta que la ventanilla
+#   sepa comprobarlos.
 #
 # SOLO LECTURA
 #   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
 #   SUPABASE_*. Los unicos archivos que escribe son primera.json,
-#   PRUEBA-hoja.json y PRUEBA-hoja.json.sha256, en la maquina de la corrida, que se adjuntan.
+#   PRUEBA-hoja.json, PRUEBA-hoja.json.sha256 y PRUEBA-paquete.json, en la maquina de la corrida, que se adjuntan.
 #
 # QUE MIRAR EN EL LOG
 #   · "N capturas, N que sirven": si no son iguales, ver cuales no.
@@ -27,6 +29,8 @@ name: Guarismo motor primera version (manual, solo lectura)
 #   · NO_DEMOSTRADA: que captura del medio no se pudo usar, y por que.
 #   · La hoja: los mismos numeros y fechas que la busqueda, y en "sellos", el
 #     de cada planilla y el de cada registro.
+#   · El paquete: una linea por planilla y por registro, y por cada sello "la
+#     cadena cierra con la cabeza boveda".
 
 on:
   workflow_dispatch:
@@ -81,6 +85,19 @@ jobs:
         if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
         run: python motor/hoja_primera.py --entrada=primera.json --salida=PRUEBA-hoja.json
 
+      - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: sha256sum -c PRUEBA-hoja.json.sha256
+
+      - name: Paquete de prueba (solo lectura)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python motor/paquete.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
       - name: Adjuntar el resultado a la corrida
         if: always()
         uses: actions/upload-artifact@v6
@@ -90,5 +107,6 @@ jobs:
             primera.json
             PRUEBA-hoja.json
             PRUEBA-hoja.json.sha256
+            PRUEBA-paquete.json
           retention-days: 30
           if-no-files-found: warn
