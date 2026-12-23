@@ -16,8 +16,13 @@ QUE CONTESTA (consulta 23.78-A, 17-dic-2026)
     No calcula nada sobre los numeros: ni diferencias, ni variaciones entre
     primeras versiones (23.80-A).
 
-    Esto NO es la hoja del informe: es la busqueda que la va a alimentar.
-    Imprime el resultado y lo deja en JSON.
+    Esto NO es la hoja del informe: es la busqueda que la alimenta
+    (motor/hoja_primera.py). Imprime el resultado y lo deja en JSON.
+
+    Para las series del INDEC deja tambien las LINEAS del grafico (23.79-A): la
+    serie de cada planilla que trajo una primera version, tal como estaba, en
+    una ventana de 24 meses que termina en el ultimo de ellos (o mas, si entre
+    el primero y el ultimo hay mas).
 
 COMO BUSCA
     Usa el indice y el lector que ya existen (indice.py, indec.py, asof.py) y
@@ -76,6 +81,7 @@ CODIGOS DE SALIDA
 """
 
 import hashlib
+import json
 import os
 import sys
 from datetime import date, timedelta
@@ -95,6 +101,7 @@ for _f in (sys.stdout, sys.stderr):
 SERIE_DEFAULT = "indec_emae_desest"
 ULTIMOS_DEFAULT = 3
 TOPE = 36
+VENTANA = 24                        # meses del grafico
 
 
 class _Lector:
@@ -105,8 +112,8 @@ class _Lector:
     indice es la que declara el archivo, y por eso ahi va por objeto.
     comprobada() baja y comprueba ESA captura (una vez cada una)."""
 
-    def __init__(self, s3, bucket, serie):
-        self.s3, self.bucket, self.serie = s3, bucket, serie
+    def __init__(self, s3, bucket, serie, raiz=RAIZ_REPO):
+        self.s3, self.bucket, self.serie, self.raiz = s3, bucket, serie, raiz
         self.leer = leer_serie_indec if _es_indec(serie) else leer_serie
         self.por_huella, self.por_captura = {}, {}
 
@@ -154,9 +161,37 @@ def _dias_sin_captura(caps, desde, hasta):
     return out
 
 
-def _ficha(cap, leida):
-    return {"origen": _origen(cap),
+def _ficha(lector, cap):
+    """Lo que la hoja necesita de una captura, ya bajada y comprobada."""
+    leida, sellado = lector.comprobada(cap), None
+    if cap["sello"]:
+        # Cuando se hizo ese sello: lo dice el sello publicado en el repo.
+        try:
+            with open(os.path.join(lector.raiz, cap["sello"]), encoding="utf-8") as f:
+                sellado = json.load(f)["generado_utc"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise ErrorLector(f"no se puede leer {cap['sello']}: {type(e).__name__}") from e
+    return {"origen": _origen(cap), "meta": leida["meta"], "sellado_utc": sellado,
             "serie_ese_dia": {k: leida[k] for k in ("n", "desde", "hasta")}}
+
+
+def _lineas(lector, caps, resultados):
+    """Las lineas del grafico: cada planilla que trajo una primera version, una
+    sola vez, recortada a la ventana. None si no hay ninguna."""
+    con = [r for r in resultados if r["resultado"] == "PRIMERA"]
+    if not con:
+        return None
+    hasta = con[-1]["periodo"]
+    m = int(hasta[:4]) * 12 + int(hasta[5:7]) - VENTANA
+    desde = min(con[0]["periodo"], f"{m // 12}-{m % 12 + 1:02d}-01")
+    por_objeto, vistas = {c["objeto"]: c for c in caps if _usable(c)}, {}
+    for r in con:
+        o = r["primera"]["origen"]
+        if o["sha256_objeto"] not in vistas:
+            v = lector.valores(por_objeto[o["objeto"]])
+            vistas[o["sha256_objeto"]] = [[p, v[p]] for p in sorted(v) if desde <= p <= hasta]
+    return {"desde": desde, "hasta": hasta,
+            "planillas": [{"sha256_objeto": s, "puntos": p} for s, p in vistas.items()]}
 
 
 def primera_version(lector, caps, periodo, huerfanos=()):
@@ -169,16 +204,21 @@ def primera_version(lector, caps, periodo, huerfanos=()):
     if i is None:
         return {**base, "resultado": "NO_FIGURA"}
     previas = [k for k in range(i) if _usable(caps[k])]
-    dia = _dia(caps[i])
+    # La captura en la que figura se baja y se comprueba siempre: la hoja la
+    # nombra en todos los casos, tambien cuando no entrega el numero.
+    if lector.comprobada(caps[i])["valores"].get(periodo) is None:
+        raise ErrorLector("la segunda lectura no coincide con la busqueda")
+    figura = {"figura_el": _dia(caps[i]), "captura": _ficha(lector, caps[i])}
+    dia = figura["figura_el"]
     if not previas:
         malas = [_intento(c) for c in caps[:i] if _existe(c)]
         if malas:
-            return {**base, "resultado": "NO_DEMOSTRADA", "figura_el": dia, "entre": malas,
+            return {**base, "resultado": "NO_DEMOSTRADA", **figura, "entre": malas,
                     "motivo": "ninguna captura anterior sirve para comprobar que no estaba"}
-        return {**base, "resultado": "YA_ESTABA", "figura_el": dia}
+        return {**base, "resultado": "YA_ESTABA", **figura}
     j = previas[-1]
     entre = [_intento(c) for c in caps[j + 1:i]]
-    no = {**base, "resultado": "NO_DEMOSTRADA", "figura_el": dia, "no_figuraba_el": _dia(caps[j])}
+    no = {**base, "resultado": "NO_DEMOSTRADA", **figura, "no_figuraba_el": _dia(caps[j])}
     antes_de = [c for c in caps[:j] if not _usable(c) and (c["hasta"] or "") >= periodo]
     if antes_de:
         return {**no, "entre": [_intento(c) for c in antes_de],
@@ -193,34 +233,36 @@ def primera_version(lector, caps, periodo, huerfanos=()):
                 "motivo": "entre las dos hay una captura que no se puede usar"}
 
     # La respuesta sale de bajar y comprobar ESAS dos capturas, no del indice.
-    antes, ahora = lector.comprobada(caps[j]), lector.comprobada(caps[i])
-    valor = ahora["valores"].get(periodo)
-    if valor is None or antes["valores"].get(periodo) is not None:
+    antes = lector.comprobada(caps[j])
+    if antes["valores"].get(periodo) is not None:
         raise ErrorLector("la segunda lectura no coincide con la busqueda")
-    return {**base, "resultado": "PRIMERA", "valor": valor, "meta": ahora["meta"],
-            "primera": _ficha(caps[i], ahora),
-            "anterior": {**_ficha(caps[j], antes),
+    return {**base, "resultado": "PRIMERA",
+            "valor": lector.comprobada(caps[i])["valores"][periodo],
+            "primera": figura["captura"],
+            "anterior": {**_ficha(lector, caps[j]),
                          # datos.gob puede listar un periodo sin valor (null)
                          "periodo": "SIN_VALOR" if periodo in antes["valores"] else "NO_FIGURABA"},
             "entre": entre,
             "dias_sin_captura": _dias_sin_captura(caps, _dia(caps[j]), dia)}
 
 
-def buscar(s3, bucket, indice, serie, periodos=None, ultimos=ULTIMOS_DEFAULT, huerfanos=()):
-    """{"serie", "archivo", "periodos": [resultado, ...]}, del periodo mas viejo
-    al mas nuevo. Sin `periodos`, los `ultimos` de la ultima captura que sirve."""
-    caps, lector = indice[serie], _Lector(s3, bucket, serie)
+def buscar(s3, bucket, indice, serie, periodos=None, ultimos=ULTIMOS_DEFAULT, huerfanos=(),
+           raiz=RAIZ_REPO):
+    """{"serie", "archivo", "periodos": [resultado, ...], "lineas"}, del periodo
+    mas viejo al mas nuevo. Sin `periodos`, los `ultimos` de la ultima captura que sirve."""
+    caps, lector = indice[serie], _Lector(s3, bucket, serie, raiz)
     sirven = [c for c in caps if _usable(c)]
     if not sirven:
         raise ErrorLector("no hay ninguna captura de esta serie que sirva")
     if not periodos:
         ultima = lector.valores(sirven[-1])
         periodos = sorted(p for p, v in ultima.items() if v is not None)[-ultimos:]
+    resultados = [primera_version(lector, caps, p, huerfanos) for p in sorted(set(periodos))]
     return {"serie": serie,
+            "lineas": _lineas(lector, caps, resultados) if _es_indec(serie) else None,
             "archivo": {"primera_captura": _dia(sirven[0]), "ultima_captura": _dia(sirven[-1]),
                         "capturas": len(caps), "que_sirven": len(sirven)},
-            "periodos": [primera_version(lector, caps, p, huerfanos)
-                         for p in sorted(set(periodos))]}
+            "periodos": resultados}
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +273,8 @@ def _imprimir_captura(rotulo, f):
     o, s = f["origen"], f["serie_ese_dia"]
     print(f"   {rotulo}: {o['capturado_arg']} · la serie iba de {s['desde']} a {s['hasta']}")
     print(f"      objeto: {o['objeto']}")
-    print(f"      sha256 {o['sha256_objeto']} · sello: {o['dia_de_sello'] or 'todavia no'}")
+    suyo = o.get("guardado", o)         # INDEC: el sello propio de la planilla
+    print(f"      sha256 {o['sha256_objeto']} · sello: {suyo['dia_de_sello'] or 'todavia no'}")
     if "constancia" in o:
         k = o["constancia"]
         print(f"      prueba del dia: {k['manifiesto']}")
@@ -322,7 +365,7 @@ def main(argv):
         return 2
     try:
         r = buscar(s3, bucket, indice, serie, periodos, ultimos,
-                   notas.get("excel_sin_manifiesto") or ())
+                   notas.get("excel_sin_manifiesto") or (), args.get("raiz") or RAIZ_REPO)
     except ErrorLector as e:
         print(f"✗ el lector no pudo comprobar una captura: {e}")
         print("   No se entrega ningun numero. Revisar el objeto antes de seguir.")
