@@ -2,7 +2,8 @@ name: Guarismo motor primera version (manual, solo lectura)
 
 # Workflow MANUAL de motor/primera.py y motor/hoja_primera.py: la busqueda de
 # "primera version" del informe R1 (23.78-A), su hoja canonica (23.86-A) y su
-# paquete de prueba (motor/paquete.py). NO tiene reloj y no lo va a tener.
+# paquete de prueba (motor/paquete.py), comprobado por la ventanilla. NO tiene
+# reloj y no lo va a tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba primera-version: un
 # workflow nuevo no se puede correr a mano hasta que esta en main. En main no
@@ -14,8 +15,8 @@ name: Guarismo motor primera version (manual, solo lectura)
 #   bajar esas dos. Con ese resultado arma la hoja canonica (solo si la serie es
 #   del Excel del INDEC) y el paquete con su prueba: las planillas, los
 #   registros, los anclajes y los sellos. Imprime todo y lo adjunta a la corrida.
-#   LA HOJA Y EL PAQUETE SON DE PRUEBA: no se entregan hasta que la ventanilla
-#   sepa comprobarlos.
+#   LA HOJA Y EL PAQUETE SON DE PRUEBA: no se entregan a nadie. La ventanilla
+#   que los comprueba aca es la de esta rama, no la publicada.
 #
 # SOLO LECTURA
 #   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
@@ -31,6 +32,9 @@ name: Guarismo motor primera version (manual, solo lectura)
 #     de cada planilla y el de cada registro.
 #   · El paquete: una linea por planilla y por registro, y por cada sello "la
 #     cadena cierra con la cabeza boveda".
+#   · La ventanilla: ningun control con ✗. INCOMPLETA es que un explorador de
+#     Bitcoin no contesto, y PENDIENTE, que un sello nuevo todavia no esta en
+#     Bitcoin: no son fallas de la hoja. Con NO_COMPROBADA la corrida sale en rojo.
 
 on:
   workflow_dispatch:
@@ -97,6 +101,12 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: guarismo-crudo
         run: python motor/paquete.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
+      - name: Ventanilla (comprueba el paquete, sin credenciales)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: |
+          node --version
+          node motor/ventanilla/cli.mjs PRUEBA-paquete.json "$(cut -d' ' -f1 PRUEBA-hoja.json.sha256)"
 
       - name: Adjuntar el resultado a la corrida
         if: always()
