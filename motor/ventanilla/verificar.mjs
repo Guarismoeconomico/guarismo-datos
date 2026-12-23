@@ -37,15 +37,48 @@
 // la hoja nombra: que cada mes figura en su planilla con ese valor, que en la
 // planilla de la captura anterior no figura, y que cada punto del grafico es
 // el de su planilla. El eje del grafico se recalcula con la regla fija.
-// LIMITES PROPIOS de esa hoja: el paquete trae solo las capturas que la hoja
-// nombra. Que entre la captura anterior y la primera no hubo otra, que la mas
-// vieja es la primera del archivo y que en los dias del medio no hubo captura
-// lo afirma Guarismo. Con capturas verdaderas, salteando las del medio, se
-// arma una hoja falsa que cierra (medido el 23-dic-2026). Por eso, consulta
-// 23.88-A: mientras el paquete no traiga la prueba de continuidad (la cadena
-// de anclajes completa entre las dos capturas), esa parte queda
-// "no_comprobable" y el veredicto de esta hoja es, a lo sumo, PARCIAL. Un mes
-// sin primera version demostrada, o que no figura, tambien queda asi.
+// LA PRUEBA DE CONTINUIDAD de esa hoja (23.88-A; primer paso, 23.89-A, del
+// 23-dic-2026). Con capturas verdaderas, salteando las del medio, se arma una
+// hoja falsa que cierra captura por captura (medido el 23-dic-2026). Por eso,
+// de cada mes con primera version se comprueba ademas que ENTRE sus dos
+// capturas los anclajes no muestran otra:
+//   · la planilla de la captura en la que el mes figura se tuvo que guardar en
+//     esa misma captura. Si ya estaba guardada, es una falla.
+//   · tienen que venir en el paquete, y seguidos (cada cadena arranca donde
+//     cerro la del sello anterior, y cada anclaje, donde termino el anterior),
+//     los anclajes que van del que lista el registro de la captura anterior al
+//     que lista el de la primera, y los que siguen hasta cubrir 6 horas mas:
+//     una corrida que arranco antes pudo subir su registro despues. El anclaje
+//     anterior al primero tiene que cerrar al menos 15 minutos antes de la
+//     captura mas vieja.
+//   · en ninguno puede figurar otro registro de descarga del INDEC, ni otra
+//     planilla guardada de la serie, cuya descarga pueda caer entre las dos
+//     capturas. De cada uno se sabe que se bajo entre la hora de su nombre y
+//     la de su subida. Otra planilla que con seguridad esta en el medio es una
+//     falla; lo que no se puede descartar queda "no_comprobable".
+//   · un "ok" vale lo que valen los sellos de esos anclajes: si alguno no se
+//     pudo consultar o todavia espera a Bitcoin, queda igual que ese sello.
+// Un tramo que el paquete no trae entero queda "no_comprobable". Hoy el paquete
+// trae solo los anclajes de los sellos que usan las capturas de la hoja: no
+// trae el de la noche siguiente a la captura mas nueva, ni los de los dias del
+// medio, ni el registro de un dia con la descarga fallida (segundo paso). Del
+// mes que ya estaba en la primera captura se comprueba, igual, que no hay nada
+// anterior desde el primer anclaje de la cadena y hasta 6 horas despues de
+// ella. Testigo: TRAMOSEGUIDO.
+// LIMITES de esa prueba:
+//   · cubre lo que los anclajes listan. Un archivo guardado que ningun anclaje
+//     lista no aparece aca (23.66); el motor si lo ve, y no entrega el valor.
+//   · un anclaje muestra lo que habia guardado el dia en que se armo. El
+//     primero es del 14-oct-2026 y lista todo lo anterior junto: se dice en el
+//     control (23.90-A).
+//   · supone que una corrida no dura mas de 6 horas (MAX_CORRIDA_MS, el tope
+//     de un job de GitHub) y que el reloj del almacen no se aparta mas de 15
+//     minutos del de la corrida (SUBIDA_ANTES_MS).
+//   · TODAVIA NO se comprueba que un mes no haya figurado en una captura mas
+//     vieja que la anterior y despues dejado de figurar: harian falta todas
+//     las planillas guardadas antes. Mientras falte, queda "no_comprobable"
+//     (control "historia") y el veredicto de esta hoja es, a lo sumo, PARCIAL.
+// Un mes sin primera version demostrada, o que no figura, tambien queda asi.
 //
 // LIMITES de COMPROBADA, en las dos: dice que lo que la hoja muestra de cada
 // captura es cierto. No dice que esa sea la unica captura del dia ni la ultima
@@ -59,7 +92,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-23a";
+export const VERSION = "ventanilla-2026-12-23b";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
 const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
@@ -2032,6 +2065,268 @@ async function verificarCapturasIndec(paquete, esperada, opciones, controles) {
   await verificarConDosPruebas(paquete, con.map((cap) => ({ cap, R: cap.rotulo, dice: dichoIndec(cap, serie, periodo) })), serie, opciones, controles);
 }
 
+// ---------------------------------------------------------------------------
+// La prueba de continuidad de la hoja de "primera version" (23.88-A, 23.89-A)
+// ---------------------------------------------------------------------------
+
+const PREFIJO_BOVEDA_INDEC = "boveda/indec/";
+const PREFIJO_REGISTROS = "boveda/indec/manifiestos/";
+// Los nombres que escribe boveda_indec.py, que son los que lee motor/indec.py.
+const FORMA_REGISTRO = /^boveda\/indec\/manifiestos\/\d{4}\/\d{2}\/manifiesto_(\d{8}T\d{6}Z)_[^/]+\.json$/;
+const FORMA_PLANILLA = /^boveda\/indec\/\d{4}\/\d{2}\/emae_mensual_(\d{8}T\d{6}Z)[^/]*\.xls$/;
+const nombreDe = (clave) => clave.slice(clave.lastIndexOf("/") + 1);
+
+// "AAAA-MM-DDTHH:MM:SS+00:00", como escribe anclar_boveda.py. NaN si es otra cosa.
+function msDeAnclaje(t) {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\+00:00|Z)$/.exec(esTexto(t) ? t : "");
+  if (!m) return NaN;
+  try { return horaUtc(m[1] + "Z", "la hora").ms; } catch { return NaN; }
+}
+
+// Que es, para esta prueba, un objeto que lista un anclaje, y entre que horas
+// pudo hacerse su descarga. clase: "registro" (todo lo que hay en la carpeta
+// de los registros de descarga del INDEC), "planilla" (una planilla guardada
+// de la serie, con la forma conocida) u "otro" (algo con el nombre de la
+// planilla y otra forma). null: no cuenta (otro archivo; un ".sha256" acompaña
+// al suyo). La descarga no pudo ser antes de que arrancara la corrida (la hora
+// del nombre) ni despues de la subida que anoto el anclaje: [desde, hasta]. Si
+// el nombre no trae una hora, la corrida arranco, a lo sumo, MAX_CORRIDA_MS
+// antes de la subida (mas la holgura del reloj del almacen).
+function claseDeObjeto(o) {
+  const clave = o.clave;
+  if (!clave.startsWith(PREFIJO_BOVEDA_INDEC) || clave.endsWith(".sha256")) return null;
+  const registro = clave.startsWith(PREFIJO_REGISTROS);
+  if (!registro && !nombreDe(clave).startsWith(PLANILLA.archivo + "_")) return null;
+  const m = (registro ? FORMA_REGISTRO : FORMA_PLANILLA).exec(clave);
+  let ms = null;
+  if (m) { try { ms = horaUtc(m[1], "la hora del nombre").ms; } catch { ms = null; } }
+  return { clase: registro ? "registro" : ms === null ? "otro" : "planilla",
+    desde: ms === null ? o.subida - MAX_CORRIDA_MS - SUBIDA_ANTES_MS : ms, hasta: o.subida };
+}
+
+// Los anclajes del paquete, en el orden de la cadena y partidos en tramos. Dos
+// sellos quedan en el mismo tramo solo si la cadena del segundo arranca donde
+// cerro la del primero: entre los dos no hay ningun anclaje que el paquete no
+// traiga. origen: el tramo arranca en el principio de la cadena.
+async function tramosDeAnclajes(paquete, finDe) {
+  const tramos = [];
+  let fin = null;
+  for (const d of Object.keys(paquete.sellos).sort()) {
+    const c = paquete.sellos[d].cadena;
+    if (!tramos.length || c.previo === null || c.previo !== fin) tramos.push({ origen: c.previo === null, pasos: [] });
+    for (const p of c.pasos) tramos[tramos.length - 1].pasos.push({ clave: p.clave, texto: p.texto, dia: d });
+    fin = await finDe(d);
+  }
+  return tramos;
+}
+
+// Donde esta, en esos tramos, el anclaje que la hoja cita para un archivo.
+function lugarDe(tramos, prueba) {
+  for (let t = 0; t < tramos.length; t++) {
+    const i = tramos[t].pasos.findIndex((p) => p.clave === prueba.anclaje && p.dia === prueba.dia_de_sello);
+    if (i >= 0) return { t, i };
+  }
+  return null;
+}
+
+// Un anclaje, leido una sola vez. null si no tiene la forma que escribe
+// anclar_boveda.py: con algo asi no se prueba nada.
+function anclajeLeido(paso, memo) {
+  if (memo.has(paso)) return memo.get(paso);
+  let a = null;
+  try {
+    const j = JSON.parse(paso.texto);
+    if (j && typeof j === "object" && Array.isArray(j.objetos) && j.objetos.length === j.n_objetos
+      && (j.desde === null || Number.isFinite(msDeAnclaje(j.desde))) && Number.isFinite(msDeAnclaje(j.hasta)) && Number.isFinite(msDeAnclaje(j.generado_utc))
+      && j.objetos.every((o) => o && typeof o === "object" && esTexto(o.clave) && Number.isFinite(msDeAnclaje(o.last_modified)))) {
+      const armado = msDeAnclaje(j.generado_utc);
+      a = { clave: paso.clave, dia: paso.dia, desde: j.desde, desdeMs: j.desde === null ? null : msDeAnclaje(j.desde),
+        hasta: j.hasta, hastaMs: msDeAnclaje(j.hasta), armadoMs: armado, armado: new Date(armado).toISOString().slice(0, 10),
+        objetos: j.objetos.map((o) => ({ clave: o.clave, subida: msDeAnclaje(o.last_modified) })) };
+    }
+  } catch { a = null; }
+  memo.set(paso, a);
+  return a;
+}
+
+// Los anclajes de un tramo desde el lugar i0 hasta el i1, y los que siguen
+// hasta que uno llega a la hora `cierre`. Cada anclaje lista todo lo subido
+// hasta su "hasta": con el ultimo en `cierre` o despues, nada subido antes de
+// esa hora queda afuera. Devuelve { lista, cerrado }, o un texto si entre i0 e
+// i1 hay un anclaje que no se puede leer o que no arranca donde termino el
+// anterior.
+function anclajesHasta(pasos, i0, i1, cierre, memo) {
+  const lista = [];
+  for (let k = i0; k < pasos.length; k++) {
+    const a = anclajeLeido(pasos[k], memo);
+    const mal = !a ? "trae un anclaje que no tiene la forma conocida"
+      : lista.length && a.desde !== lista[lista.length - 1].hasta ? "trae un anclaje que no arranca donde terminó el anterior" : null;
+    if (mal && k <= i1) return mal;
+    if (mal) break; // mas alla de i1 no se puede seguir: queda sin cerrar
+    lista.push(a);
+    if (k >= i1 && a.hastaMs >= cierre) return { lista, cerrado: true };
+  }
+  return { lista, cerrado: false };
+}
+
+const unosNombres = (claves) => {
+  const l = [...new Set(claves)];
+  return l.slice(0, 3).map(nombreDe).join(", ") + (l.length > 3 ? ` y ${l.length - 3} más` : "");
+};
+const diasDe = (lista) => [...new Set(lista.map((a) => a.dia))];
+const detalleTramo = (lista, total) => `${lista.length} anclaje(s): ${nombreDe(lista[0].clave)}` +
+  (lista.length > 1 ? ` → ${nombreDe(lista[lista.length - 1].clave)}` : "") +
+  ` · sello(s) ${diasDe(lista).join(", ")} · nombran en total ${total.registro} registro(s) de descarga del INDEC y ${total.planilla + total.otro} planilla(s) de la serie`;
+const SIN_PRUEBA = "Lo dice la hoja; el paquete no lo prueba.";
+const QUE_MUESTRA = "muestra lo que el archivo tenía guardado ese día; algo guardado y borrado antes no figuraría.";
+
+// Un mes con primera version: entre la captura anterior (ca) y la captura en
+// la que figura (cb), los anclajes no listan otra.
+function entreDosCapturas(tramos, memo, ca, cb) {
+  const A = `la captura del ${cuando(ca)}`, B = `la del ${cuando(cb)}`;
+  const nc = (porque, detalle = "") => ({ estado: "no_comprobable", detalle,
+    texto: `Que entre ${A} y ${B} no hubo otra no se puede comprobar con el paquete: ${porque}. ${SIN_PRUEBA}` });
+  // La planilla de la captura en la que el mes figura es distinta de la
+  // anterior: la tuvo que guardar esa misma captura. Si ya estaba guardada, el
+  // mes figuraba en algo guardado antes, y la hoja no puede dar ese valor.
+  if (!cb.planilla.guardada_en_esta_captura) {
+    return { estado: "falla", detalle: cb.objeto,
+      texto: `La planilla de la captura del ${cuando(cb)} NO se guardó en esa captura: ya estaba guardada de antes, y entonces esa no es la primera captura en la que el mes figura.` };
+  }
+  const la = lugarDe(tramos, ca.registro), lb = lugarDe(tramos, cb.registro);
+  if (!la || !lb) return nc("no trae el anclaje de una de las dos");
+  if (la.t !== lb.t) return nc("no trae los anclajes que van de una a la otra");
+  if (la.i > lb.i) return nc("el anclaje de la más vieja es posterior al de la más nueva");
+  // El motor ordena las capturas por la hora de la descarga (motor/indec.py),
+  // que es la que la hoja da de cada una y ya se comprobo contra su registro.
+  const hA = horaUtc(ca.capturado_utc, "la hora de la captura").ms, hB = horaUtc(cb.capturado_utc, "la hora de la captura").ms;
+  if (!(hA < hB)) return nc("las dos capturas se superponen en el tiempo");
+  // Una corrida que arranco antes de la captura mas nueva pudo subir su
+  // registro hasta MAX_CORRIDA_MS despues: hay que mirar hasta ahi. El reloj
+  // del almacen no es el de la corrida: se le da la misma holgura que al
+  // comprobar cada archivo (SUBIDA_ANTES_MS).
+  const r = anclajesHasta(tramos[la.t].pasos, la.i, lb.i, hB + MAX_CORRIDA_MS + SUBIDA_ANTES_MS, memo);
+  if (!r.lista) return nc(r);
+  const lista = r.lista;
+  // Lo que listan los anclajes anteriores se subio antes del "desde" del primero.
+  if (lista[0].desdeMs !== null && !(lista[0].desdeMs + SUBIDA_ANTES_MS < hA)) return nc("el anclaje anterior llega hasta menos de 15 minutos antes de la captura más vieja, y no se puede descartar que liste algo de ese momento");
+  // De lo demas que listan esos anclajes solo se sabe entre que horas pudo
+  // bajarse (claseDeObjeto).
+  //   · seguro en el medio: arranco despues de la captura anterior y ya estaba
+  //     subido antes de la otra. Si es una planilla, es una falla.
+  //   · quiza en el medio: no se puede descartar. No se puede comprobar.
+  const propios = new Set([ca.registro.objeto, cb.registro.objeto, ca.objeto, cb.objeto]);
+  const seguras = [], quiza = { registro: [], otro: [] }, total = { registro: 0, planilla: 0, otro: 0 };
+  for (const a of lista) {
+    for (const o of a.objetos) {
+      const c = claseDeObjeto(o);
+      if (!c) continue;
+      total[c.clase]++;
+      if (propios.has(o.clave)) continue;
+      if (c.clase === "planilla" && c.desde > hA && c.hasta + SUBIDA_ANTES_MS < hB) seguras.push(o.clave);
+      else if (c.desde <= hB && c.hasta + SUBIDA_ANTES_MS >= hA) quiza[c.clase === "registro" ? "registro" : "otro"].push(o.clave);
+    }
+  }
+  if (seguras.length) {
+    return { estado: "falla", detalle: unosNombres(seguras),
+      texto: `Entre ${A} y ${B} los anclajes listan otra planilla guardada de esta serie: la hoja NO puede dar ese valor como primera versión.` };
+  }
+  if (quiza.otro.length) {
+    return nc("los anclajes listan otro archivo de esta serie que pudo bajarse entre las dos, y el paquete no lo trae o la ventanilla no lo conoce", unosNombres(quiza.otro));
+  }
+  if (quiza.registro.length) {
+    const n = new Set(quiza.registro).size;
+    return nc(n === 1 ? "los anclajes listan otro registro de descarga del INDEC que pudo bajarse entre las dos, y el paquete no lo trae"
+      : `los anclajes listan otros ${n} registros de descarga del INDEC que pudieron bajarse entre las dos, y el paquete no los trae`, unosNombres(quiza.registro));
+  }
+  if (!r.cerrado) {
+    return nc("no trae anclajes que lleguen hasta 6 horas después de la más nueva, y sin ellos no se puede descartar una corrida que todavía no hubiera terminado", detalleTramo(lista, total));
+  }
+  // 23.90-A: un anclaje prueba lo que habia guardado el dia en que se armo.
+  let nota = "";
+  if (lista[0].armadoMs > hB) {
+    nota = (la.i === lb.i ? ` Las dos capturas figuran en un mismo anclaje, con fecha del ${fechaLarga(lista[0].armado)} (fecha UTC), posterior a las dos`
+      : ` El anclaje que lista la captura del ${fechaLarga(ca.fecha)} tiene fecha del ${fechaLarga(lista[0].armado)} (fecha UTC), posterior a la captura del ${fechaLarga(cb.fecha)}`) +
+      `: ${QUE_MUESTRA}`;
+  }
+  return { estado: "ok", dias: diasDe(lista), detalle: `${detalleTramo(lista, total)}; fuera de los de estas dos capturas, ninguno pudo bajarse entre las dos. Un archivo que ningún anclaje lista no aparece acá`,
+    texto: `Entre ${A} y ${B}, los anclajes (las listas diarias de lo guardado) no muestran ninguna otra descarga del INDEC ni otra planilla guardada de esta serie.${nota}` };
+}
+
+// Un mes que ya estaba en la primera captura (cf): desde el primer anclaje de
+// la cadena, no hay nada del INDEC anterior a ella.
+function primeraDelArchivo(tramos, memo, cf) {
+  const F = `la captura del ${cuando(cf)}`;
+  const nc = (porque, detalle = "") => ({ estado: "no_comprobable", detalle,
+    texto: `Que ${F} es la primera del archivo no se puede comprobar con el paquete: ${porque}. ${SIN_PRUEBA}` });
+  if (!cf.planilla.guardada_en_esta_captura) return nc("su planilla se guardó en una captura anterior, que el paquete no trae");
+  const lf = lugarDe(tramos, cf.registro);
+  if (!lf) return nc("no trae su anclaje");
+  if (!tramos[lf.t].origen) return nc("no trae los anclajes desde el primero de la cadena");
+  const hF = horaUtc(cf.capturado_utc, "la hora de la captura").ms;
+  const r = anclajesHasta(tramos[lf.t].pasos, 0, lf.i, hF + MAX_CORRIDA_MS + SUBIDA_ANTES_MS, memo);
+  if (!r.lista) return nc(r);
+  const lista = r.lista;
+  if (lista[0].desde !== null) return nc("el primer anclaje no arranca desde el principio");
+  // Anterior, o quiza anterior: todo lo que arranco antes de esa descarga.
+  const propios = new Set([cf.registro.objeto, cf.objeto]);
+  const antes = [], total = { registro: 0, planilla: 0, otro: 0 };
+  for (const a of lista) {
+    for (const o of a.objetos) {
+      const c = claseDeObjeto(o);
+      if (!c) continue;
+      total[c.clase]++;
+      if (!propios.has(o.clave) && c.desde <= hF) antes.push(o.clave);
+    }
+  }
+  if (antes.length) {
+    const n = new Set(antes).size;
+    return nc(n === 1 ? "los anclajes listan otro archivo del INDEC que puede ser anterior, y el paquete no lo trae"
+      : `los anclajes listan otros ${n} archivos del INDEC que pueden ser anteriores, y el paquete no los trae`, unosNombres(antes));
+  }
+  if (!r.cerrado) {
+    return nc("no trae anclajes que lleguen hasta 6 horas después de ella, y sin ellos no se puede descartar una corrida anterior que todavía no hubiera terminado", detalleTramo(lista, total));
+  }
+  return { estado: "ok", dias: diasDe(lista), detalle: `${detalleTramo(lista, total)}; fuera de los de esta captura, ninguno pudo bajarse antes. Un archivo que ningún anclaje lista no aparece acá`,
+    texto: `En los anclajes (las listas diarias de lo guardado), desde el primero de la cadena, no figura ninguna descarga del INDEC ni planilla guardada de esta serie anterior a ${F}. ` +
+      `El primer anclaje tiene fecha del ${fechaLarga(lista[0].armado)} (fecha UTC): ${QUE_MUESTRA}` };
+}
+
+// La prueba de continuidad, mes por mes. Se apoya en lo que ya se comprobo de
+// cada captura: que su registro esta en su anclaje, y que la cadena de cada
+// sello llega a su cabeza (verificarAnclado).
+async function verificarContinuidad(paquete, hoja, finDe, controles) {
+  const con = hoja.meses.filter((m) => m.resultado === "PRIMERA");
+  if (!con.length && !hoja.meses.some((m) => m.resultado === "YA_ESTABA")) return;
+  const tramos = await tramosDeAnclajes(paquete, finDe), memo = new Map();
+  // Un anclaje vale lo que vale su sello. Si alguno de los sellos de esos
+  // anclajes no se pudo consultar, o todavia espera a Bitcoin, la prueba queda
+  // igual que ese sello: nunca "ok".
+  const segunSellos = (r) => {
+    if (r.estado !== "ok") return r;
+    const suyos = controles.filter((c) => r.dias.some((d) => c.rotulo === `sello ${d}`));
+    const firme = (d) => ["publicado", "bitcoin"].every((n) => suyos.some((c) => c.rotulo === `sello ${d}` && c.nombre === n && c.estado === "ok"));
+    if (r.dias.every(firme)) return r;
+    const espera = suyos.some((c) => c.estado === "pendiente") && !suyos.some((c) => c.estado === "no_consultado");
+    return { ...r, estado: espera ? "pendiente" : "no_consultado",
+      texto: `${r.texto} Esto vale cuando estén confirmados los sellos diarios de esos anclajes: ${espera ? "alguno todavía espera a Bitcoin" : "alguno no se pudo consultar"}.` };
+  };
+  for (const m of hoja.meses) {
+    if (m.resultado === "PRIMERA") {
+      const r = segunSellos(entreDosCapturas(tramos, memo, hoja.capturas[m.no_figuraba], hoja.capturas[m.figura]));
+      control(controles, mesLargo(m.periodo), "continuidad", r.estado, r.texto, r.detalle);
+    } else if (m.resultado === "YA_ESTABA") {
+      const r = segunSellos(primeraDelArchivo(tramos, memo, hoja.capturas[m.figura]));
+      control(controles, mesLargo(m.periodo), "primera_del_archivo", r.estado, r.texto, r.detalle);
+    }
+  }
+  if (con.length) {
+    control(controles, "hoja", "historia", "no_comprobable",
+      `Que ${mesesJuntos(con.map((m) => m.periodo))} no ${con.length === 1 ? "haya" : "hayan"} figurado antes, en una captura más vieja que las que nombra la hoja, ` +
+      `todavía no se puede comprobar con el paquete: harían falta todas las planillas guardadas antes. ${SIN_PRUEBA}`);
+  }
+}
+
 // La hoja de "primera version": cada captura que nombra, contra su planilla.
 async function verificarPrimera(paquete, hoja, opciones, controles) {
   const serie = hoja.pedido.serie, lineas = hoja.grafico ? hoja.grafico.lineas : [];
@@ -2043,10 +2338,6 @@ async function verificarPrimera(paquete, hoja, opciones, controles) {
       control(controles, mesLargo(m.periodo), "sin_captura", "no_comprobable",
         "Que ese mes no figura en ninguna captura de Guarismo no se puede comprobar con el paquete: la ventanilla comprueba capturas que existen.");
     }
-  }
-  if (hoja.capturas.length) {
-    control(controles, "hoja", "continuidad", "no_comprobable",
-      "Se comprueba cada captura que la hoja nombra. Que entre una captura y la siguiente no hubo otra, que la más vieja es la primera del archivo y que en los días del medio no hubo captura todavía no se puede comprobar con el paquete: lo afirma Guarismo.");
   }
   if (hoja.capturas.some((c) => c.dia_de_sello === null)) throw new Error("una captura de la hoja todavia no tiene sus dos sellos: no se puede comprobar");
   const lista = hoja.capturas.map((cap, i) => {
@@ -2090,11 +2381,15 @@ async function verificarPrimera(paquete, hoja, opciones, controles) {
     };
     return { cap, R, dice, despues };
   });
-  await verificarConDosPruebas(paquete, lista, serie, opciones, controles);
+  const finDe = await verificarConDosPruebas(paquete, lista, serie, opciones, controles);
+  // Con una falla ya no hay nada que sumar: la prueba de continuidad se apoya
+  // en que cada captura, su anclaje y su cadena cierren.
+  if (!controles.some((c) => c.estado === "falla")) await verificarContinuidad(paquete, hoja, finDe, controles);
 }
 
 // Cada sello se comprueba afuera una sola vez, aunque lo usen varios archivos.
-// lista: [{ cap, R, dice, despues? }]
+// lista: [{ cap, R, dice, despues? }]. Devuelve finDe: la cabeza a la que llega
+// la cadena de cada sello del paquete.
 async function verificarConDosPruebas(paquete, lista, serie, opciones, controles) {
   controlarPaquete2(paquete, lista.map((x) => x.cap));
   const cadenas = new Map(), sellados = []; // cada cadena se calcula una sola vez
@@ -2113,6 +2408,7 @@ async function verificarConDosPruebas(paquete, lista, serie, opciones, controles
     await verificarSello(`sello ${d}`, { textoSello: s.json, ots: s.ots_base64, archivoSello: `sellos/${d}.json`,
       primero: suyos[0], ultimo: suyos[suyos.length - 1], indec: true }, opciones, controles);
   }
+  return finDe;
 }
 
 // paquete: el objeto JSON de motor/paquete.py. opciones.shaEsperado: el que
