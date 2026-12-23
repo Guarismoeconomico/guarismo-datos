@@ -1,7 +1,8 @@
 name: Guarismo motor primera version (manual, solo lectura)
 
-# Workflow MANUAL de motor/primera.py: la busqueda de "primera version" del
-# informe R1 (consulta 23.78-A). NO tiene reloj y no lo va a tener.
+# Workflow MANUAL de motor/primera.py y motor/hoja_primera.py: la busqueda de
+# "primera version" del informe R1 (23.78-A) y su hoja canonica (23.86-A). NO
+# tiene reloj y no lo va a tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba primera-version: un
 # workflow nuevo no se puede correr a mano hasta que esta en main. En main no
@@ -10,18 +11,22 @@ name: Guarismo motor primera version (manual, solo lectura)
 # QUE HACE
 #   Arma el indice de capturas, y para cada periodo pedido busca la primera
 #   captura en la que figura y comprueba que en la anterior no estaba. Vuelve a
-#   bajar esas dos. Imprime el resultado y lo adjunta a la corrida.
+#   bajar esas dos. Con ese resultado arma la hoja canonica (solo si la serie es
+#   del Excel del INDEC). Imprime todo y lo adjunta a la corrida.
+#   LA HOJA ES DE PRUEBA: no se entrega hasta que la ventanilla sepa comprobarla.
 #
 # SOLO LECTURA
 #   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
-#   SUPABASE_*. El unico archivo que escribe es primera.json, en la maquina de
-#   la corrida, que se adjunta.
+#   SUPABASE_*. Los unicos archivos que escribe son primera.json,
+#   PRUEBA-hoja.json y PRUEBA-hoja.json.sha256, en la maquina de la corrida, que se adjuntan.
 #
 # QUE MIRAR EN EL LOG
 #   · "N capturas, N que sirven": si no son iguales, ver cuales no.
 #   · PRIMERA: la fecha de "figura en" tiene que ser la de una edicion NUEVA de
 #     la fuente, y "no figuraba en", la captura anterior a esa.
 #   · NO_DEMOSTRADA: que captura del medio no se pudo usar, y por que.
+#   · La hoja: los mismos numeros y fechas que la busqueda, y en "sellos", el
+#     de cada planilla y el de cada registro.
 
 on:
   workflow_dispatch:
@@ -72,11 +77,18 @@ jobs:
           ULTIMOS: ${{ inputs.ultimos || '5' }}
         run: python motor/primera.py --serie="$SERIE" --periodos="$PERIODOS" --ultimos="$ULTIMOS" --salida=primera.json
 
+      - name: Armar la hoja canonica (de prueba; sin claves)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: python motor/hoja_primera.py --entrada=primera.json --salida=PRUEBA-hoja.json
+
       - name: Adjuntar el resultado a la corrida
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: primera-version-${{ github.run_id }}
-          path: primera.json
+          path: |
+            primera.json
+            PRUEBA-hoja.json
+            PRUEBA-hoja.json.sha256
           retention-days: 30
           if-no-files-found: warn
