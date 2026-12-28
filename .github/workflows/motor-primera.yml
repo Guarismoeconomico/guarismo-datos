@@ -1,0 +1,139 @@
+name: Guarismo motor primera version (manual, solo lectura)
+
+# Workflow MANUAL de motor/primera.py y motor/hoja_primera.py: la busqueda de
+# "primera version" del informe R1 (23.78-A), su hoja canonica (23.86-A) y su
+# paquete de prueba (motor/paquete.py), comprobado por la ventanilla. NO tiene
+# reloj y no lo va a tener.
+#
+# El disparo por "push" es SOLO para la rama de prueba primera-version: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada.
+#
+# QUE HACE
+#   Arma el indice de capturas, y para cada periodo pedido busca la primera
+#   captura en la que figura y comprueba que en la anterior no estaba. Vuelve a
+#   bajar esas dos. Con ese resultado arma la hoja canonica (solo si la serie es
+#   del Excel del INDEC) y el paquete con su prueba: las planillas, los
+#   registros, los anclajes y los sellos. Imprime todo y lo adjunta a la corrida.
+#   LA HOJA Y EL PAQUETE SON DE PRUEBA: no se entregan a nadie. La ventanilla
+#   que los comprueba aca es la de esta rama, no la publicada.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
+#   SUPABASE_*. Los unicos archivos que escribe son primera.json,
+#   PRUEBA-hoja.json, PRUEBA-hoja.json.sha256 y PRUEBA-paquete.json, en la maquina de la corrida, que se adjuntan.
+#
+# QUE MIRAR EN EL LOG
+#   · "N capturas, N que sirven": si no son iguales, ver cuales no.
+#   · "Excel guardados que ningun manifiesto nombra: N": si N no es 0, ver
+#     cuales son y que hizo la busqueda con cada uno (motor/primera.py,
+#     testigo HISTORIASUELTA): uno de antes se abre, y si ya traia el mes, el
+#     mes sale NO_DEMOSTRADA.
+#   · PRIMERA: la fecha de "figura en" tiene que ser la de una edicion NUEVA de
+#     la fuente, y "no figuraba en", la captura anterior a esa.
+#   · NO_DEMOSTRADA: que captura del medio no se pudo usar, y por que.
+#   · La hoja: los mismos numeros y fechas que la busqueda, y en "sellos", el
+#     de cada planilla y el de cada registro.
+#   · El paquete: una linea por planilla y por registro, y por cada sello "la
+#     cadena cierra con la cabeza boveda".
+#   · La ventanilla: la linea "GUARISMO — Ventanilla (version)" dice que
+#     codigo comprobo: tiene que ser la version de motor/ventanilla/verificar.mjs
+#     de esta rama (hoy ventanilla-2026-12-28a).
+#   · La ventanilla: ningun control con ✗. INCOMPLETA es que un explorador de
+#     Bitcoin no contesto, y PENDIENTE, que un sello nuevo todavia no esta en
+#     Bitcoin: no son fallas de la hoja. Con NO_COMPROBADA la corrida sale en rojo.
+#   · El paquete: ademas de las capturas, una linea "para la prueba de
+#     continuidad" por cada planilla anterior o registro del medio que trae, y
+#     cuantos anclajes lleva y cuanto pesan (23.92-A: la cadena entera).
+#   · La prueba de continuidad (23.88-A): por cada mes con primera version, un
+#     renglon "continuidad" (entre las dos capturas no hubo otra) y uno
+#     "historia" (el mes no figuraba antes); por el mes que ya estaba,
+#     "primera_del_archivo". Con ✓, el detalle dice que anclajes miro. Con ~, el
+#     texto dice que le falta al paquete para probarlo: no es una falla. Si la
+#     ultima captura es de anoche, la continuidad de ese mes queda en ~ hasta
+#     que exista el anclaje de la noche siguiente, con su sello.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "indec_emae_desest, indec_emae_original, indec_emae_tendencia o una de datos.gob"
+        required: true
+        default: "indec_emae_desest"
+      periodos:
+        description: "AAAA-MM separados por coma. Vacio: los ultimos N"
+        required: false
+        default: ""
+      ultimos:
+        description: "Cuantos periodos, si no se piden por nombre (1 a 36)"
+        required: true
+        default: "5"
+  push:
+    branches: [primera-version]
+    paths: [".github/workflows/motor-primera.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  primera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Buscar la primera version de cada periodo (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
+          PERIODOS: ${{ inputs.periodos || '' }}
+          ULTIMOS: ${{ inputs.ultimos || '5' }}
+        run: python motor/primera.py --serie="$SERIE" --periodos="$PERIODOS" --ultimos="$ULTIMOS" --salida=primera.json
+
+      - name: Armar la hoja canonica (de prueba; sin claves)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: python motor/hoja_primera.py --entrada=primera.json --salida=PRUEBA-hoja.json
+
+      - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: sha256sum -c PRUEBA-hoja.json.sha256
+
+      - name: Paquete de prueba (solo lectura)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python motor/paquete.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
+      - name: Ventanilla (comprueba el paquete, sin credenciales)
+        if: startsWith(inputs.serie || 'indec_emae_desest', 'indec_') && hashFiles('motor/hoja_primera.py') != ''
+        run: |
+          node --version
+          node motor/ventanilla/cli.mjs PRUEBA-paquete.json "$(cut -d' ' -f1 PRUEBA-hoja.json.sha256)"
+
+      - name: Adjuntar el resultado a la corrida
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: primera-version-${{ github.run_id }}
+          path: |
+            primera.json
+            PRUEBA-hoja.json
+            PRUEBA-hoja.json.sha256
+            PRUEBA-paquete.json
+          retention-days: 30
+          if-no-files-found: warn
