@@ -333,6 +333,35 @@ MOTOR COMUN, ETIQUETADOR POR FUENTE
         como pagina omitida. Un etiquetador que levanta error sigue siendo
         HUECO (etiquetador), como antes (11).
 
+    (17) EL ITCRM Y EL ITCNM, POR EL LINK DE LA PAGINA — consulta 23.98 -> A,
+         28-dic-2026. (Testigo de pegado: ITCPORENLACE.)
+        El BCRA renombro las dos series diarias: la pagina linkea
+        itcrm-serie.xlsx e itcnm-serie.xlsx. Las URLs viejas (ITCRMSerie.xlsx,
+        ITCNMSerie.xlsx) siguieron contestando 200 con el archivo congelado
+        (Last-Modified 16-oct-2026), y la mecanica B, que ARMA la URL, lo
+        anoto "sin cambios" todos los dias. La boveda no tiene ninguna
+        version de las dos series posterior a la del 16-oct. Visto el 28-dic
+        desde un navegador: los nombres nuevos tenian Last-Modified 23-dic.
+
+        Es el defecto de (15) y la misma salida: los archivos salen del LINK
+        de la pagina, nunca de una URL armada. Fuente nueva bcra_itcrm, con
+        etiquetador propio: las dos series y las dos metodologias vigentes.
+        Las itcrm_* e itcnm_* de la B quedan como vigilancia de las URLs
+        viejas, igual que las rem_*.
+
+        La primera corrida da PRIMERA en la pagina y en los cuatro archivos.
+
+        EL ETIQUETADOR ESPERA CUATRO ARCHIVOS Y DICE CUAL FALTA. Si la pagina
+        trae algun link a archivo pero no resuelve los cuatro (sacaron un
+        link, cambio la extension, cambio la forma, el nombre nuevo no trae
+        la sigla), agrega un renglon "FALTA <indice> <producto>" que sale
+        como etiqueta sin resolver y suena esa noche. Con cero links suena
+        como hueco, por (16).
+
+        LO QUE ESTO NO ARREGLA: si el archivo linkeado deja de actualizarse,
+        da "sin cambios" para siempre. Eso lo cubre la guardia de ritmo de
+        la 23.98, que todavia no esta.
+
 LO QUE NO HACE
     No descomprime los .zip ni los .rar del fiscal. Se archiva el objeto que
     publico el organismo, tal cual. Descomprimir seria producir un artefacto
@@ -580,6 +609,17 @@ FUENTES = {
         "url": "https://www.bcra.gob.ar/relevamiento-expectativas-mercado-rem/",
         "desc": "BCRA — pagina del REM (resumen ejecutivo y archivos vigentes)",
         "etiquetador": "rem",
+        "organismo": "Banco Central de la Republica Argentina",
+    },
+    "bcra_itcrm": {
+        # Las dos series DIARIAS (ITCRM e ITCNM) y sus metodologias vigentes,
+        # desde el LINK de la pagina. Ver (17): el BCRA renombro las series y
+        # la mecanica B, que arma la URL, siguio bajando el archivo viejo.
+        # Los cuatro son "vigente": URL que se reescribe en el lugar; se bajan
+        # todos los dias y se guardan cuando cambia el sha.
+        "url": "https://www.bcra.gob.ar/indices-de-tipo-de-cambio-multilateral/",
+        "desc": "BCRA — pagina del ITCRM y el ITCNM (series diarias y metodologias vigentes)",
+        "etiquetador": "itcrm",
         "organismo": "Banco Central de la Republica Argentina",
     },
     "bcra_itcrm_metodologias_ant": {
@@ -1496,6 +1536,248 @@ def etiquetar_itcrm_metodologias(pagina, base):
     return salida
 
 
+ITC_OCULTO = re.compile(r"<!--|<(script|style)\b", re.I)
+ITC_FIN_COMENTARIO = re.compile(r"--!?>")
+ITC_CIERRE = {"script": re.compile(r"</script\s*>", re.I),
+              "style": re.compile(r"</style\s*>", re.I)}
+# Los topes ({0,500}, {0,1000}) no son de adorno: sin ellos, una pagina con
+# miles de etiquetas sin cerrar hace que el escaner tarde minutos, y un
+# cuelgue aca frena a todas las fuentes que vienen despues.
+ITC_TOKEN = re.compile(
+    r"""(?P<b><(?P<bt>b|strong)\b[^>]{0,500}>(?P<btxt>.{0,1000}?)</(?P=bt)>)
+       |(?P<h><h(?P<hn>[1-6])\b[^>]{0,500}>(?P<htxt>.{0,1000}?)</h(?P=hn)>)
+       |(?P<link><a\b[^>]{0,500}href="(?P<href>[^"]{1,2000})"[^>]{0,500}>(?P<ltxt>.{0,1000}?)</a>)
+       |(?P<suelto><(?:b|strong|h[1-6])\b)""",
+    re.S | re.I | re.X,
+)
+ITC_LINK = re.compile(
+    r'<a\b[^>]{0,500}href="([^"]{1,2000})"[^>]{0,500}>(.{0,1000}?)</a>', re.S | re.I)
+ITC_SIGLA = re.compile(r"\b(ITCRM|ITCNM)\b")
+ITC_FORMATO = re.compile(r"\((XLSX|XLS|CSV|PDF|ZIP|RAR)\)\s*$", re.I)
+ITC_EN_NOMBRE = {"ITCRM": "tcrm", "ITCNM": "tcnm"}
+ITC_ESPERADOS = (("ITCRM", "serie"), ("ITCRM", "metodologia"),
+                 ("ITCNM", "serie"), ("ITCNM", "metodologia"))
+# La pagina real del 28-dic-2026 tiene ~22.000 caracteres visibles. Mas de
+# esto no es esa pagina: no se escanea (el peor caso medido crece con el
+# tamaño) y cae como HUECO (etiquetador), ver (11).
+ITC_TOPE_VISIBLE = 300_000
+
+
+def _itc_visible(pagina):
+    """La pagina sin comentarios, <script> ni <style>.
+
+    Un link comentado no esta publicado, y las negritas que arma el script
+    de los graficos no son encabezados. Si algo queda sin cerrar, el resto
+    de la pagina se descarta. Es una APROXIMACION a lo que muestra un
+    navegador, no un navegador: no sabe de `hidden`, <template> ni CSS. Por
+    eso el etiquetador no se apoya solo en la posicion (ver su docstring).
+    """
+    partes, i = [], 0
+    while True:
+        m = ITC_OCULTO.search(pagina, i)
+        if not m:
+            partes.append(pagina[i:])
+            break
+        partes.append(pagina[i:m.start()])
+        if m.group(1) is None:
+            # Un comentario cierra en "-->" o en "--!>"; "<!-->" y "<!--->"
+            # son comentarios vacios.
+            if pagina.startswith(">", m.end()):
+                fin = m.end() + 1
+            elif pagina.startswith("->", m.end()):
+                fin = m.end() + 2
+            else:
+                # UNA sola busqueda para los dos cierres: buscar cada uno
+                # por separado hasta el final de la pagina era cuadratico
+                # (0,5 MB de comentarios tardaba 16 s).
+                c = ITC_FIN_COMENTARIO.search(pagina, m.end())
+                fin = c.end() if c else None
+        else:
+            c = ITC_CIERRE[m.group(1).lower()].search(pagina, m.end())
+            fin = c.end() if c else None
+        if fin is None:
+            break
+        i = fin
+    return " ".join(partes)
+
+
+def etiquetar_itcrm(pagina, base):
+    """La seccion Archivos del ITCRM: el indice lo dice la NEGRITA de arriba.
+
+    LA PAGINA, TAL CUAL ESTA AL 28-dic-2026 (vista desde un navegador)
+        <h3>Archivos</h3>
+        <b>Indice de Tipo de Cambio Real Multilateral (ITCRM)</b>
+          <a>Descargar la serie historica (XLSX)</a>
+          <a>Metodologia del ITCRM (PDF)</a>
+          <a>Metodologias anteriores ITCRM</a>      (sin extension: no entra)
+        <b>Indice de Tipo de Cambio Nominal Multilateral (ITCNM)</b>
+          <a>Descargar la serie historica (XLSX)</a>
+          <a>Metodologia del ITCNM (PDF)</a>
+
+    Las dos series tienen LA MISMA etiqueta. Lo unico que las distingue en la
+    pagina es la negrita que las encabeza: de ahi sale la familia. OJO: eso
+    es una INFERENCIA por posicion; la pagina no escribe el indice al lado
+    del link. Por eso aca se piden DOS señales que digan lo mismo: la negrita
+    de arriba y el nombre del archivo, que tiene que traer la sigla de ese
+    indice ("tcrm" o "tcnm") y no la del otro. Ante la duda no se baja: un
+    ITCNM sellado con la clave del ITCRM es peor que un dia sin archivo.
+
+    LIMITE CONOCIDO: un archivo AJENO que este bajo la negrita correcta, diga
+    "serie" o "metodolog" en la etiqueta y traiga la sigla en el nombre, pasa
+    (si el verdadero tambien esta, son dos candidatos y no pasa ninguno).
+
+    CUANDO NO SE RESUELVE (queda "etiqueta sin resolver", suena y NO se baja)
+        - el link no tiene una negrita con UNA sola sigla arriba: un <h>,
+          una negrita sin sigla, o una negrita o <h> que no cierra (o que
+          pasa el tope del escaner) cortan el bloque;
+        - la etiqueta no dice ni "serie" ni "metodolog", o la extension no es
+          la de ese producto, o dice "anterior" (no es el vigente);
+        - la etiqueta nombra el OTRO indice;
+        - el formato escrito entre parentesis no es la extension;
+        - el nombre del archivo no trae la sigla de ese indice, o trae la
+          del otro (consulta 23.99);
+        - hay DOS links para el mismo indice y producto: no se elige, quedan
+          los dos sin resolver.
+
+    LOS CUATRO ESPERADOS: si hay algun link a archivo (xlsx, pdf...) y
+    falta resolver alguno de los cuatro, se agrega un renglon "FALTA ..."
+    sin resolver, para que suene.
+
+    Ver (17).
+    """
+    salida, vistos, resueltos = [], set(), {}
+    indice = None
+
+    def _un_link(href_crudo, texto):
+        crudo = _href(href_crudo)
+        ext = _ext_de(crudo)
+        if ext not in EXTENSIONES:
+            return
+        url = _absoluta(crudo, base)
+        if not url or url in vistos:
+            return
+        vistos.add(url)
+        url, esquema = _a_https_mismo_host(url, base)
+        etiqueta = _limpiar(texto)
+        it = {
+            "familia": indice or "ITC", "producto": "archivo",
+            "etiqueta": f"{indice} | {etiqueta}" if indice else etiqueta,
+            "anio": None, "orden": None, "periodo": None,
+            "periodo_incierto": True, "url": url, "ext": ext,
+        }
+        baja = etiqueta.lower()
+        if "anterior" in baja:
+            # "Metodologias anteriores (PDF)": no es el vigente.
+            prod = None
+        elif "metodolog" in baja and ext == "pdf":
+            prod = "metodologia"
+        elif "serie" in baja and ext in ("xlsx", "xls", "csv"):
+            prod = "serie"
+        else:
+            prod = None
+        mf = ITC_FORMATO.search(etiqueta)
+        # ¿El link DICE ser este archivo (por la negrita y por la etiqueta)?
+        candidato = bool(indice and prod
+                         and set(ITC_SIGLA.findall(etiqueta)) <= {indice})
+        pasa = del_otro = False
+        if candidato:
+            # El nombre es el ultimo tramo de la RUTA, sin ?consulta ni #ancla:
+            # la sigla propia tiene que estar AHI. La del otro indice no puede
+            # estar ni ahi ni en la cola (?consulta, #ancla).
+            ruta = re.split(r"[?#]", url, maxsplit=1)[0]
+            nombre = ruta.rsplit("/", 1)[-1].lower()
+            cola = url[len(ruta) - len(nombre):].lower()
+            propia = ITC_EN_NOMBRE[indice]
+            otro = ITC_EN_NOMBRE["ITCNM" if indice == "ITCRM" else "ITCRM"]
+            # El nombre dice que es del OTRO indice: no compite por esta clave.
+            del_otro = otro in cola and propia not in nombre
+        if mf and mf.group(1).lower() != ext:
+            it["formato_distinto_de_la_extension"] = (
+                f"link={mf.group(1)!r} · url=.{ext}")
+        elif candidato:
+            if otro in cola or propia not in nombre:
+                # La segunda señal falta o contradice: no se adivina.
+                it["conflicto_celda_vs_nombre"] = (
+                    f"pagina={indice} · nombre={nombre}")
+            else:
+                pasa = True
+        if candidato and not del_otro:
+            par = (indice, prod)
+            if par in resueltos:
+                # Dos candidatos para la misma clave: ninguno. Elegir el
+                # primero seria sellar el viejo si la fuente deja los dos.
+                previo = resueltos[par]
+                if previo is not None:
+                    previo.update(producto="archivo", anio=None, orden=None,
+                                  periodo=None, periodo_incierto=True,
+                                  ambiguo=True)
+                    resueltos[par] = None
+                it["ambiguo"] = True
+            elif pasa:
+                resueltos[par] = it
+                it.update(producto=prod, anio=0, orden=1, periodo="vigente",
+                          periodo_incierto=False)
+            else:
+                # Dice ser este archivo y no paso las pruebas: la clave queda
+                # tomada. Si aparece otro candidato, tampoco se elige.
+                resueltos[par] = None
+        if _roto(href_crudo):
+            it["href_roto_en_la_fuente"] = True
+        if esquema:
+            it["esquema_corregido_por_guarismo"] = "http->https"
+        salida.append(it)
+
+    visible = _itc_visible(pagina)
+    if len(visible) > ITC_TOPE_VISIBLE:
+        raise ValueError(f"pagina de {len(visible)} caracteres visibles "
+                         f"(tope {ITC_TOPE_VISIBLE}): no se escanea")
+    for m in ITC_TOKEN.finditer(visible):
+        if m.group("suelto"):
+            # Una negrita o un <h> que no cierra (o que pasa el tope): no se
+            # sabe donde termina, asi que lo que sigue no tiene encabezado.
+            indice = None
+            continue
+        if m.group("h"):
+            indice = None
+            # Un link adentro de un encabezado no tiene indice: sale sin
+            # resolver, pero SALE (si no, el escaner se lo come).
+            for a in ITC_LINK.finditer(m.group("htxt")):
+                _un_link(a.group(1), a.group(2))
+            continue
+        if m.group("b"):
+            adentro = m.group("btxt")
+            # Los links de adentro se sacan ANTES de limpiar: si no, una sigla
+            # escrita en el texto de un link pasaria por encabezado.
+            titulo = _limpiar(ITC_LINK.sub(" ", adentro))
+            siglas = set(ITC_SIGLA.findall(titulo))
+            if len(siglas) == 1:
+                indice = siglas.pop()
+            elif titulo:
+                # Negrita con texto y sin UNA sigla: otro bloque. Las vacias
+                # (<b><br></b>) no cortan nada.
+                indice = None
+            # Si la fuente mete el link ADENTRO de la negrita, el escaner se
+            # come el bloque entero: se destripa, como las celdas en eventos().
+            for a in ITC_LINK.finditer(adentro):
+                _un_link(a.group(1), a.group(2))
+            continue
+        _un_link(m.group("href"), m.group("ltxt"))
+
+    if salida:
+        # Con cero links no se agrega nada: eso ya suena como hueco (16).
+        for ind, prod in ITC_ESPERADOS:
+            if resueltos.get((ind, prod)) is None:
+                salida.append({
+                    "familia": ind, "producto": "archivo",
+                    "etiqueta": (f"FALTA {ind} {prod}: ningun link de la "
+                                 f"pagina resuelve a este archivo"),
+                    "anio": None, "orden": None, "periodo": None,
+                    "periodo_incierto": True, "url": base, "ext": "html",
+                    "falta_esperado": True,
+                })
+    return salida
+
+
 REM_CORTE = re.compile(r"<br\s*/?>|</?(?:div|p|li|tr|td|h[1-6])\b[^>]*>", re.I)
 REM_LINK = re.compile(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S | re.I)
 REM_FIJOS = (
@@ -1938,6 +2220,7 @@ ETIQUETADORES = {
     "solo_pagina": etiquetar_solo_pagina,
     "rem": etiquetar_rem,
     "itcrm_metodologias": etiquetar_itcrm_metodologias,
+    "itcrm": etiquetar_itcrm,
     "colocaciones": etiquetar_colocaciones,
     "cronograma_licitaciones": etiquetar_cronograma_licitaciones,
     "noticias_finanzas": etiquetar_noticias_finanzas,
