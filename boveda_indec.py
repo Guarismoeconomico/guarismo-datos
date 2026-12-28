@@ -89,7 +89,8 @@ HUECOS, NO MENTIRAS
     fecha. Si fallan TODOS, el proceso termina en rojo y no sube nada.
 
 EL LOG DICE QUE URL RESOLVIO — 15-sep-2026
-    En las entradas con fecha en la URL ({anio}, {trim}, {dia}, {mes}, {mes3})
+    En las entradas con fecha en la URL ({anio}, {aniosig}, {trim}, {dia},
+    {mes}, {mes3})
     el renglon del log termina con el nombre del archivo que efectivamente se
     bajo y con los candidatos descartados antes, agrupados por motivo. Antes
     el seco no lo decia en ningun lado: si fallaba el primer candidato y pegaba
@@ -829,9 +830,25 @@ ARCHIVOS = {
     # Patron (b): el año va adentro y lo resuelve urls_candidatas(). En enero
     # el 2sem del año nuevo todavia no existe y cae al del año anterior, que
     # es lo correcto.
+    #
+    # SEMESTREQUEVIENE (28-dic-2026, consulta 23.115 -> A). El 1sem usa
+    # {aniosig} y no {anio}: de julio a diciembre prueba primero el AÑO
+    # SIGUIENTE. Visto el 28-dic-2026 desde un navegador (no desde el runner):
+    # la pagina del calendario del INDEC enlazaba calendario_2sem2026.pdf y
+    # calendario_1sem2027.pdf, este ultimo con Last-Modified 11-nov-2026. Con
+    # {anio} la boveda siguio bajando calendario_1sem2026.pdf (Last-Modified
+    # 2-mar-2026, ya sin enlace en la pagina) y nunca pidio el de 2027: sus
+    # versiones anteriores a este cambio de codigo no estan en la boveda. Ese
+    # mismo dia calendario_2sem2027.pdf y calendario_1sem2028.pdf todavia no
+    # existian (el INDEC devolvia la pagina de error): por eso el 2sem sigue
+    # con {anio}, que ya prueba primero el año en curso.
+    # HIPOTESIS DE UN CASO: que el 1sem del año siguiente aparece cuando el
+    # 1sem del año en curso ya termino. Por eso el año siguiente se prueba
+    # solo desde julio: de enero a junio el semestre en curso es el vigente y
+    # no se lo suelta aunque aparezca el del año que viene.
     "indec_calendario_1sem": {
         "url": "https://www.indec.gob.ar/ftp/cuadros/publicaciones/"
-               "calendario_1sem{anio}.pdf",
+               "calendario_1sem{aniosig}.pdf",
         "ext": "pdf",
         "desc": "Calendario de difusion del INDEC, primer semestre. La fecha "
                 "prometida de cada publicacion. Tier 4: un corrimiento es un hecho.",
@@ -1245,6 +1262,9 @@ def urls_candidatas(url):
     POR QUE
         Varios cuadros del INDEC llevan una fecha en el nombre:
           {anio} → sh_isac_2026.xls            (fija doce meses, rota en enero)
+          {aniosig} → calendario_1sem2027.pdf  (igual que {anio}; de julio a
+                                                diciembre prueba antes el año
+                                                SIGUIENTE)
           {trim} → sh_oferta_demanda_06_26.xls (mes de publicacion trimestral)
           {dia}  → ica_cuadros_20_08_26.xls    (dia de publicacion mensual)
           {mes}  → sh_ipc_08_26.xls            (mes de publicacion mensual)
@@ -1255,9 +1275,10 @@ def urls_candidatas(url):
         devolver 404 hasta que alguien se acuerde de editarlo. Eso es
         mantenimiento manual, y en este proyecto lo que no es automatico no va.
 
-        En los cuatro casos se prueba el periodo corriente y, si no esta, el
-        anterior. Eso cubre la ventana real entre que el periodo arranca y que
-        el INDEC efectivamente publica.
+        En todos los casos se prueba el periodo corriente y, si no esta, el
+        anterior; {aniosig} prueba ademas, antes, el año siguiente (de julio a
+        diciembre). Eso cubre la ventana real entre que el periodo arranca y
+        que el INDEC efectivamente publica.
 
     Lo unico que NO se resuelve asi es lo que no tiene nombre predecible NI URL
     plana: los comunicados de Hacienda con slug cambiante y el listado de SAGyP.
@@ -1280,6 +1301,16 @@ def urls_candidatas(url):
     if "{mesaa}" in url:
         return [url.replace("{mesaa}", f"{mm:02d}{aa:02d}")
                 for mm, aa in _meses_publicacion()]
+    # Igual que {anio}, con un candidato mas adelante: el año siguiente, el
+    # corriente y el anterior. El año siguiente se prueba SOLO de julio a
+    # diciembre: hasta el 30-jun el semestre en curso es el vigente y no se
+    # lo suelta aunque aparezca el del año que viene. SEMESTREQUEVIENE.
+    if "{aniosig}" in url:
+        hoy = datetime.now(timezone.utc)
+        anios = [hoy.year, hoy.year - 1]
+        if hoy.month >= 7:
+            anios.insert(0, hoy.year + 1)
+        return [url.replace("{aniosig}", str(a)) for a in anios]
     if "{anio}" not in url:
         return [url]
     anio = datetime.now(timezone.utc).year
