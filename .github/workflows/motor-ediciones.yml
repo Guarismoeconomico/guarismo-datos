@@ -1,9 +1,10 @@
 name: Guarismo motor versiones capturadas (manual, solo lectura)
 
-# Workflow MANUAL de motor/ediciones.py: la busqueda de la "hoja de versiones
-# capturadas" (D3, consultas 23.116-A a 23.120). Por ahora es SOLO la busqueda:
-# todavia no hay hoja, ni paquete, ni ventanilla para esta plantilla. NO tiene
-# reloj y no lo va a tener.
+# Workflow MANUAL de motor/ediciones.py y motor/hoja_ediciones.py: la busqueda
+# de la "hoja de versiones capturadas" (D3, consultas 23.116-A a 23.120 y
+# 23.123-B) y su hoja canonica. Todavia no hay paquete ni ventanilla para esta
+# plantilla: LA HOJA ES DE PRUEBA y no se entrega a nadie. NO tiene reloj y no
+# lo va a tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba versiones-capturadas: un
 # workflow nuevo no se puede correr a mano hasta que esta en main. En main no
@@ -16,11 +17,14 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #   guardada despues, hasta la ultima. Vuelve a bajar y a comprobar cada captura
 #   que cuenta. Imprime la tabla y la adjunta a la corrida en ediciones.json.
 #   No resta ni calcula variaciones: dice IGUAL o DISTINTO.
+#   Con ese resultado arma la hoja canonica, con los textos aprobados (T1 a
+#   T17d), y la adjunta con su sha256. El paso de la hoja no lleva claves.
 #
 # SOLO LECTURA
-#   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
-#   SUPABASE_*. El unico archivo que escribe es ediciones.json, en la maquina de
-#   la corrida, que se adjunta.
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec), y solo en el
+#   paso de la busqueda. NO lleva SUPABASE_*. Los unicos archivos que escribe
+#   son ediciones.json, PRUEBA-hoja.json y PRUEBA-hoja.json.sha256, en la
+#   maquina de la corrida, que se adjuntan.
 #
 # QUE MIRAR EN EL LOG
 #   · "N capturas, N que sirven": si no son iguales, ver cuales no.
@@ -47,6 +51,14 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #     ser punta de tabla, y dice por que. Es una respuesta, no una falla.
 #   · "✗ no hay tabla": el archivo tiene algo que no se sabe donde cae, o una
 #     captura no se pudo comprobar. No se entrega ningun numero.
+#   · La hoja: los mismos valores y las mismas fechas que la busqueda; la
+#     cantidad de capturas validas en la frase "Guarismo hizo N capturas
+#     validas"; una linea "▸" por cada captura que la hoja nombra, con sus dos
+#     sellos; y "registros de las capturas que cuentan: N", el mismo N.
+#   · "✗ no sale ninguna hoja": la busqueda no dio tabla, o el caso todavia no
+#     tiene texto aprobado (lo dice), o algo no cierra. La corrida queda en rojo
+#     a proposito; si la busqueda dijo SIN_TRAMO o "con este tramo no hay
+#     tabla", no es una falla del codigo.
 #   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
 #     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
 #     1-sep, el 24-sep, el 21-oct, el 24-nov y el 21-dic, y julio: no figura ·
@@ -112,11 +124,20 @@ jobs:
           FECHA2: ${{ inputs.fecha2 || '2026-12-21' }}
         run: python motor/ediciones.py --serie="$SERIE" --periodo="$PERIODO" --periodo2="$PERIODO2" --fecha="$FECHA" --fecha2="$FECHA2" --salida=ediciones.json
 
+      - name: Armar la hoja canonica (de prueba; sin claves)
+        run: python motor/hoja_ediciones.py --entrada=ediciones.json --salida=PRUEBA-hoja.json
+
+      - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
+        run: sha256sum -c PRUEBA-hoja.json.sha256
+
       - name: Adjuntar el resultado a la corrida
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: versiones-capturadas-${{ github.run_id }}
-          path: ediciones.json
+          path: |
+            ediciones.json
+            PRUEBA-hoja.json
+            PRUEBA-hoja.json.sha256
           retention-days: 30
           if-no-files-found: warn
