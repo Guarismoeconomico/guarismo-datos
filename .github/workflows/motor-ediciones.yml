@@ -3,8 +3,9 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 # Workflow MANUAL de motor/ediciones.py, motor/hoja_ediciones.py y
 # motor/paquete_ediciones.py: la busqueda de la "hoja de versiones capturadas"
 # (D3, consultas 23.116-A a 23.120 y 23.123-B), su hoja canonica y su paquete de
-# prueba. Todavia NINGUNA VENTANILLA comprueba esta plantilla: LA HOJA Y EL
-# PAQUETE SON DE PRUEBA y no se entregan a nadie. NO tiene reloj y no lo va a
+# prueba, comprobado por la ventanilla DE ESTA RAMA. La ventanilla publicada
+# todavia no conoce esta plantilla: LA HOJA Y EL PAQUETE SON DE PRUEBA y no se
+# entregan a nadie. NO tiene reloj y no lo va a
 # tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba versiones-capturadas: un
@@ -71,6 +72,15 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #     nombra y el de cierre (23.124-B; con los valores por defecto, 5), y cuanto
 #     pesa. Con "⚠", lo que quedo afuera y por que: no es una
 #     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
+#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2026-12-29a):
+#     ningun control con ✗. Por cada captura que la hoja nombra, sus renglones
+#     de siempre; por cada sello, "publicado" y "bitcoin"; y tres renglones de
+#     "capturas del tramo": "registros" (cada captura que la hoja cuenta tiene
+#     su registro y dice lo mismo), "continuidad" (en el tramo no hay otra
+#     captura ni otra planilla guardada) y, si corresponde,
+#     "primera_del_archivo". Con ~, el texto dice que le falta al paquete: no
+#     es una falla. INCOMPLETA es que un explorador de Bitcoin no contesto. Con
+#     NO_COMPROBADA la corrida sale en rojo.
 #   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
 #     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
 #     1-sep, el 24-sep, el 21-oct, el 24-nov y el 21-dic, y julio: no figura ·
@@ -149,6 +159,11 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: guarismo-crudo
         run: python motor/paquete_ediciones.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
+      - name: Ventanilla (comprueba el paquete, sin credenciales)
+        run: |
+          node --version
+          node motor/ventanilla/cli.mjs PRUEBA-paquete.json "$(cut -d' ' -f1 PRUEBA-hoja.json.sha256)"
 
       - name: Adjuntar el resultado a la corrida
         if: always()
