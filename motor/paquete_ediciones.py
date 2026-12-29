@@ -107,8 +107,8 @@ QUE LLEVA (el mismo guarismo.paquete/2: hoja, archivos, sellos)
 
 QUE NO HACE
     No escribe en R2, ni en Supabase, ni en el repo. Lleva solo R2_* (lectura).
-    No publica nada. Y todavia NINGUNA VENTANILLA COMPRUEBA ESTE PAQUETE: es de
-    prueba.
+    No publica nada. Y LA VENTANILLA PUBLICADA TODAVIA NO COMPRUEBA ESTE
+    PAQUETE: es de prueba (lo comprueba la ventanilla de la rama).
 
 USO
     python motor/paquete_ediciones.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
@@ -526,7 +526,7 @@ def main(argv):
     for aviso in AVISOS:
         print(f"   ⚠ {aviso}")
     print(f"   paquete: {len(datos)} bytes en {args['salida']}")
-    print("   TODAVIA NINGUNA VENTANILLA COMPRUEBA ESTE PAQUETE: es de prueba.")
+    print("   LA VENTANILLA PUBLICADA TODAVIA NO COMPRUEBA ESTE PAQUETE: es de prueba.")
     print("   SOLO LECTURA: no se escribio nada en R2, ni en Supabase, ni en el repo.")
     print("=" * 66)
     return 0
