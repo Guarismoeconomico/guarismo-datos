@@ -1,0 +1,69 @@
+name: Guarismo medir planillas (manual, solo lectura)
+
+# Workflow MANUAL de medir_planillas.py. NO tiene reloj y no lo va a tener.
+#
+# POR QUE EXISTE (28-dic-2026)
+#   medir_revisiones.py mide las series que llegan por API. Este compara,
+#   celda por celda, las ediciones guardadas de cada archivo de direccion fija
+#   (boveda/indec/): los .xls con xlrd, y los .csv y .txt por renglon. Cuenta
+#   las celdas que cambiaron de una edicion a otra. NO prueba que la fuente
+#   haya revisado un dato: en un .xls se compara por posicion, y una fila
+#   insertada corre todo lo que sigue (ver LIMITES en el script). Es una
+#   medicion, no un veredicto.
+#
+# El disparo por "push" es SOLO para la rama de prueba medir-revisiones: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. El script usa dos llamadas, listar
+#   y leer, y no tiene ninguna que escriba.
+#
+# QUE MIRAR EN EL LOG
+#   · La primera linea de datos: cuantos archivos distintos y de que formato.
+#   · Por archivo: cuantas ediciones leyo, los ⚠ (ilegible, sidecar, rotulos
+#     corridos) y, en los .csv y .txt, que columnas quedaron como clave y
+#     cuales como valor.
+#   · La TABLA del final: una linea por archivo. Los conteos son de celdas.
+#   · La lista NO COMPARADO: lo que tiene otro formato.
+#   · La ultima linea tiene que decir "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [medir-revisiones]
+    paths: [".github/workflows/medir-planillas.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las del motor (boto3) y, aparte, las de
+      # medir (xlrd). Si un paquete no coincide con su huella, pip frena y la
+      # corrida queda en rojo: no se toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Dependencias de medir, fijadas por huella (requirements-medir.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r requirements-medir.txt"
+
+      - name: Medir planillas hacia atras (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python medir_planillas.py
