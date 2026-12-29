@@ -1,0 +1,68 @@
+name: Guarismo medir revisiones (manual, solo lectura)
+
+# Workflow MANUAL de medir_revisiones.py. NO tiene reloj y no lo va a tener.
+#
+# POR QUE EXISTE (28-dic-2026)
+#   medir_bcra.py y medir_datosgob.py miran series que se achican. Este mide
+#   otra cosa, igual para las dos fuentes: por cada serie, cuantos valores
+#   cambiaron de una foto a otra despues de vistos por primera vez, cuando y
+#   de cuanto, separando el ruido de redondeo, el valor nuevo y la vuelta a
+#   un valor anterior. NO prueba que la fuente haya revisado: una captura
+#   fallida da lo mismo (ver LIMITES en el script). De la misma pasada: el
+#   catalogo del BCRA, que traen los anclajes de cada noche y cuantos objetos
+#   hay guardados de cada archivo. Es una medicion, no un veredicto.
+#
+# El disparo por "push" es SOLO para la rama de prueba medir-revisiones: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. El script usa dos llamadas, listar
+#   y leer, y no tiene ninguna que escriba.
+#
+# QUE MIRAR EN EL LOG
+#   · "N fotos · <primera> … <ultima>" de cada fuente, y la linea
+#     "integridad: N/N con sidecar que coincide" — cualquier ⚠ ahi es grave.
+#   · Por serie: REVISIONES (valor que esa fecha no tuvo en ninguna foto
+#     anterior), vueltas (volvio un valor anterior), vaciados, y "primera
+#     contra ultima". Muchas vueltas = sospechar de la captura, no de la fuente.
+#   · La TABLA del final: una linea por serie.
+#   · CATALOGO DEL BCRA, ANCLAJES e INVENTARIO, al final.
+#   · La ultima linea tiene que decir "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [medir-revisiones]
+    paths: [".github/workflows/medir-revisiones.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las mismas de motor-hoja. Si un paquete
+      # no coincide con su huella, pip frena y la corrida queda en rojo: no se
+      # toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Medir revisiones hacia atras (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python medir_revisiones.py
