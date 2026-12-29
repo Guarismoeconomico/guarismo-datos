@@ -362,6 +362,62 @@ MOTOR COMUN, ETIQUETADOR POR FUENTE
         da "sin cambios" para siempre. Eso lo cubre la guardia de ritmo de
         la 23.98, que todavia no esta.
 
+    (18) LA PAGINA DEL IPC: CONTROL DE ENLACE — consultas 23.98 -> A y
+         23.121 -> C, 29-dic-2026. (Testigo de pegado: ENLACEVIGILADO.)
+        Los seis archivos del IPC los baja boveda_indec.py todos los dias por
+        direccion FIJA. Es el mismo riesgo de (15) y (17): si el INDEC cambia
+        un nombre, la direccion vieja puede seguir contestando 200 con el
+        archivo congelado y nadie se entera. Aca, a diferencia del REM y del
+        ITCRM, hoy NO hay nada congelado (visto el 29-dic desde un navegador:
+        la pagina enlaza exactamente esos seis), asi que los archivos NO se
+        mudan: partir la historia del IPC en dos claves no arregla nada.
+
+        Fuente nueva indec_ipc. Hace tres cosas:
+          - ARCHIVA LA PAGINA cuando cambia. Es la pieza que faltaba: prueba
+            que archivo enlazaba el INDEC ese dia. No declara fecha, asi que
+            el gatillo es el hash, y se dice.
+          - CONTROLA los seis: cada uno que la pagina enlaza queda escrito en
+            el manifiesto ("enlaces_controlados") y NO se baja aca, ni en
+            backfill: lo guarda boveda_indec.py. Si falta alguno, sale un
+            renglon "FALTA ..." sin resolver y suena esa noche.
+          - LA RED (23.121 -> C): un archivo de datos que el bloque "Series
+            historicas" enlaza y que no es ninguno de los seis se BAJA Y SE
+            GUARDA esa misma noche, marcado "sin clasificar", y ademas suena.
+            Es para el dia que cambie la base: la primera edicion con nombre
+            nuevo no puede esperar a que alguien toque el codigo. Solo si
+            esta en indec.gob.ar/ftp/cuadros/ y es xls, xlsx, csv, txt o zip.
+            Cualquier otro link en ese bloque suena y no se baja.
+
+        LA DIRECCION. La que se ve en el navegador,
+        .../indec/web/Nivel4-Tema-3-5-31, es un marco de 38.070 bytes SIN un
+        solo link: el sitio trae el contenido aparte, de .../Nivel4/Tema/3/5/31
+        (el data-view del menu, que navpage() carga en #content). Se baja
+        esa. Las dos salen del sitio, ninguna se armo. El marco vacio pesa
+        casi lo mismo que la pagina de error del INDEC: sin el bloque no hay
+        items y cae como HUECO (sin listado), por (16).
+
+        LIMITES, escritos para que nadie los descubra tarde:
+          - el bloque se reconoce por su titulo ("Series historicas", en un
+            div de clase nro-dia). Si el INDEC rediseña la pagina, esto da
+            hueco todos los dias hasta que se arregle; los seis siguen
+            entrando por boveda_indec.py, pero la red no cubre ese dia.
+          - lo que este FUERA de ese bloque no se mira: un bloque nuevo con
+            otro titulo ("Series historicas base 2024"), o un subtitulo de
+            clase nro-dia metido adentro, que corta el bloque. Ahi un
+            archivo nuevo no suena; la pagina cambia de hash y se archiva.
+            Una solapa nueva adentro del bloque si queda cubierta.
+          - la lista de los seis esta escrita ACA y en boveda_indec.py. Si se
+            cambia una direccion alla, hay que cambiarla aca.
+          - si el archivo enlazado deja de actualizarse, esto no lo ve: es la
+            guardia de ritmo de la 23.98.
+          - la metodologia, las ponderaciones y el informe de prensa estan
+            en otros bloques de la pagina: quedan en la pagina archivada,
+            pero todavia no se bajan.
+          - los renglones que suenan (FALTA, NUEVO EN LA PAGINA, ENLACES SIN
+            LEER...) los arma Guarismo, no la fuente: en el manifiesto van
+            con "aviso_de_guarismo" y su nota. En el log la cuenta de
+            "links" los incluye.
+
 LO QUE NO HACE
     No descomprime los .zip ni los .rar del fiscal. Se archiva el objeto que
     publico el organismo, tal cual. Descomprimir seria producir un artefacto
@@ -378,7 +434,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -632,6 +688,20 @@ FUENTES = {
         "etiquetador": "itcrm_metodologias",
         "organismo": "Banco Central de la Republica Argentina",
         "cadencia": "archivo",
+    },
+    "indec_ipc": {
+        # CONTROL DE ENLACE del IPC, ver (18). La pagina se archiva; los seis
+        # archivos de datos los sigue bajando boveda_indec.py y aca solo se
+        # comprueba que la pagina los siga enlazando. Lo que el bloque
+        # "Series historicas" enlace de nuevo se guarda sin clasificar.
+        # La URL es la del CONTENIDO (lo que el sitio carga en #content);
+        # "pagina_visible" es la que muestra el navegador, y viaja al
+        # manifiesto para poder atar una con la otra.
+        "url": "https://www.indec.gob.ar/Nivel4/Tema/3/5/31",
+        "pagina_visible": "https://www.indec.gob.ar/indec/web/Nivel4-Tema-3-5-31",
+        "desc": "INDEC — pagina del Indice de precios al consumidor (enlaces a las series)",
+        "etiquetador": "ipc",
+        "organismo": "Instituto Nacional de Estadistica y Censos",
     },
 
     # --- Finanzas, Licitaciones. Reconocidas el 8 y el 17-sep-2026. ---
@@ -1778,6 +1848,297 @@ def etiquetar_itcrm(pagina, base):
     return salida
 
 
+# --- (18) La pagina del IPC del INDEC: control de enlace -------------------
+# Los seis archivos de datos que boveda_indec.py baja todos los dias por
+# direccion fija, con SU clave de alla. Este modulo no importa al otro a
+# proposito: si alla cambia una direccion, se cambia aca a mano.
+IPC_FTP = "https://www.indec.gob.ar/ftp/cuadros/"
+IPC_GUARDADOS = {
+    IPC_FTP + "economia/sh_ipc_divisiones.xls": "ipc_divisiones",
+    IPC_FTP + "economia/serie_ipc_divisiones.csv": "ipc_serie_divisiones",
+    IPC_FTP + "economia/sh_ipc_aperturas.xls": "ipc_aperturas",
+    IPC_FTP + "economia/serie_ipc_aperturas.csv": "ipc_serie_aperturas",
+    IPC_FTP + "economia/sh_ipc_precios_promedio.xls": "ipc_precios_promedio",
+    IPC_FTP + "economia/serie_ipc_metadatos.txt": "ipc_serie_metadatos",
+}
+# El ultimo cuadro con fecha en el nombre: boveda_indec.py lo vigila como
+# DESLISTADO. Si la pagina lo volviera a enlazar, suena y aca no se baja:
+# ya lo guarda el otro modulo.
+IPC_DESLISTADOS = {
+    IPC_FTP + "economia/sh_ipc_09_26.xls": "ipc_deslistado_09_26",
+}
+# Lo que la red guarda sin clasificar. El .txt esta por los metadatos.
+IPC_EXT_DATOS = ("xls", "xlsx", "csv", "txt", "zip")
+# La pagina que muestra el navegador: contra ESA se resuelve un href relativo
+# ("../../ftp/..."), que es lo que hace el navegador. Contra la URL del
+# contenido daria otra carpeta.
+IPC_VISIBLE = "https://www.indec.gob.ar/indec/web/Nivel4-Tema-3-5-31"
+IPC_BLOQUE = "series historicas"
+IPC_DIV = re.compile(r"<div\b([^>]{0,600})>", re.I)
+IPC_CLASE = re.compile(r'\bclass="([^"]{0,300})"', re.I)
+IPC_SIN_TILDES = str.maketrans("áéíóúüÁÉÍÓÚÜ", "aeiouuAEIOUU")
+# La pagina real del 29-dic-2026 tiene 21.060 caracteres visibles.
+IPC_TOPE_VISIBLE = 300_000
+
+
+def _ipc_tramos(visible):
+    """Los pedazos de la pagina que estan bajo el titulo "Series historicas".
+
+    Un titulo de bloque es un <div> cuya clase incluye nro-dia. El bloque va
+    desde su titulo hasta el titulo siguiente (o el final). Si el INDEC
+    repite el titulo, entran todos.
+    """
+    titulos = []
+    for m in IPC_DIV.finditer(visible):
+        mc = IPC_CLASE.search(m.group(1))
+        if not mc or "nro-dia" not in mc.group(1).lower().split():
+            continue
+        fin = visible.find("</div", m.end())
+        texto = visible[m.end():fin] if 0 <= fin - m.end() <= 300 else ""
+        llano = _limpiar(texto).translate(IPC_SIN_TILDES).lower()
+        titulos.append((m.start(), m.end(), llano))
+    tramos = []
+    for i, (_ini, fin, llano) in enumerate(titulos):
+        if llano == IPC_BLOQUE:
+            hasta = titulos[i + 1][0] if i + 1 < len(titulos) else len(visible)
+            tramos.append(visible[fin:hasta])
+    return tramos
+
+
+# El <a> se lee en DOS pasos (primero la etiqueta entera, despues su href):
+# una sola expresion con todo adentro retrocede, y con una pagina hostil de
+# 300 KB tardo 20 segundos. Ademas asi se lee el href con comilla doble,
+# simple o sin comillas, y un data-href no se confunde con el href.
+IPC_A = re.compile(r"<a\b([^>]{0,2600})>", re.I)
+IPC_HREF = re.compile(
+    r"""(?<![\w:-])href\s*=\s*(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^\s"'>]{1,2000}))""",
+    re.I)
+# Cuantos atributos href hay en el bloque (data-href y parecidos no cuentan;
+# xlink:href SI: es un enlace, y como no se lee, suena). Si hay mas de los
+# que se pudieron leer como enlace, suena.
+IPC_HREF_CUENTA = re.compile(r"(?<![\w-])href\s*=", re.I)
+
+
+def _ipc_links(tramo):
+    """(href, texto) de cada <a ...> del tramo. Dos pasos, sin retroceso."""
+    for m in IPC_A.finditer(tramo):
+        h = IPC_HREF.search(m.group(1))
+        if not h:
+            continue
+        if len(IPC_HREF_CUENTA.findall(m.group(1))) != 1:
+            # Dos "href=" en la misma etiqueta (o uno escrito adentro de otro
+            # atributo): no se sabe cual vale. No se lee, y suena por la
+            # cuenta ("ENLACES SIN LEER").
+            continue
+        # El cierre se busca SOLO en los 1.000 caracteres que siguen: buscar
+        # hasta el final del tramo por cada link tardaba 6 segundos con
+        # 30.000 links sin cerrar.
+        tope = m.end() + 1000
+        fin = tramo.find("</a", m.end(), tope + 3)
+        fin = tope if fin < 0 else fin
+        yield (h.group(1) or h.group(2) or h.group(3) or "", tramo[m.end():fin])
+
+
+def _ipc_ruta_sana(url):
+    """¿La URL esta de verdad ADENTRO de indec.gob.ar/ftp/cuadros/?
+
+    Empezar con esa raiz no alcanza: ".../ftp/cuadros/../../otra/x.csv"
+    empieza igual y termina en otra carpeta. La red baja sin que nadie mire,
+    asi que aca no se adivina: ningun tramo vacio, ni ".", ni que empiece con
+    ".."; sin barras invertidas ni ";"; sin espacios ni caracteres de
+    control ASCII; y sin puntos, barras, "%" o caracteres de control
+    escondidos con %, ni los %c0 y %c1 con que se disfraza un punto (un %20,
+    que es un espacio en un nombre, y una letra con tilde, %c3..., si
+    pasan). Es una lista de lo que NO pasa, no una prueba: lo que queda
+    escrito en el manifiesto es la URL que se pidio. Vale para la URL que se PIDE: si el INDEC redirige,
+    bajar() sigue la redireccion como en todo el modulo, solo por https, y
+    la URL final queda en el manifiesto.
+    """
+    if not url.startswith(IPC_FTP) or "\\" in url:
+        return False
+    if re.search(r"[\x00-\x20\x7f]", url):
+        return False
+    resto = url[len(IPC_FTP):].split("?", 1)[0]
+    if not resto or ";" in resto:
+        return False
+    if re.search(r"%(2e|2f|5c|[01][0-9a-f]|7f|25|c[01])", resto, re.I):
+        return False
+    return all(seg and seg != "." and not seg.startswith("..")
+               for seg in resto.split("/"))
+
+
+def etiquetar_ipc(pagina, base):
+    """El bloque "Series historicas" de la pagina del IPC. Ver (18).
+
+    LA PAGINA, TAL CUAL ESTA AL 29-dic-2026 (vista desde un navegador)
+        <div class="nro-dia text-left">Series históricas</div>
+          <a href="/ftp/cuadros/economia/sh_ipc_divisiones.xls">Índices y
+             variaciones ... Diciembre de 2016-noviembre de 2026</a>
+          ... (seis links en total: tres xls, dos csv y un txt)
+        <div class="nro-dia text-left">Destacado</div>   <- aca termina
+
+    QUE DEVUELVE, por cada link de ese bloque
+        - es uno de los seis de IPC_GUARDADOS: un item "controlado_por". No
+          es incierto y no tiene orden: main() no lo baja nunca y lo escribe
+          en el manifiesto. Lo guarda boveda_indec.py.
+        - es un archivo de datos de indec.gob.ar/ftp/cuadros/ que NO se
+          conoce: DOS items. Uno resuelto, que se baja y se guarda con clave
+          propia y "sin_clasificar"; y uno sin resolver ("NUEVO EN LA
+          PAGINA"), que es el que suena. Cada archivo tiene su producto: la
+          ventana no puede dejar afuera a ninguno aunque aparezcan seis
+          juntos.
+        - cualquier otro link (un pdf, otro sitio, otra carpeta, una
+          pagina, el deslistado de IPC_DESLISTADOS): un item sin resolver.
+          Suena y no se baja.
+      si el bloque tiene mas atributos href de los que se pudieron leer como
+      enlace, un renglon "ENLACES SIN LEER" sin resolver;
+      y al final, por cada uno de los seis que la pagina NO enlaza, un
+      renglon "FALTA ..." sin resolver.
+
+    Con cero links devuelve [] (tambien si el bloque no esta):
+    eso ya suena como HUECO (sin listado), por (16), y el estado no se toca.
+
+    La comparacion con los seis es EXACTA, sobre la URL absoluta. Un
+    "?v=2" pegado al nombre es otro archivo: se guarda sin clasificar y el
+    de siempre sale como FALTA. Ante la duda, suena.
+
+    "href_en_la_pagina" es el href como lo lee Guarismo (entidades resueltas
+    y sin espacios alrededor), no una copia byte a byte: la copia exacta es
+    la pagina archivada.
+
+    LO QUE NO VE: un archivo que la pagina ofrezca sin un href de <a> (un
+    onclick, un formulario, un data-url, un javascript:descargar(...)). Eso
+    cambia el hash de la pagina, que se archiva, pero no suena.
+    """
+    visible = _itc_visible(pagina)
+    if len(visible) > IPC_TOPE_VISIBLE:
+        raise ValueError(f"pagina de {len(visible)} caracteres visibles "
+                         f"(tope {IPC_TOPE_VISIBLE}): no se escanea")
+    salida, vistos, enlazados = [], set(), set()
+
+    def _suena(etiqueta, url, ext, nota, **extra):
+        it = {"familia": "IPC", "producto": "archivo", "etiqueta": etiqueta,
+              "anio": None, "orden": None, "periodo": None,
+              "periodo_incierto": True, "url": url, "ext": ext, "nota": nota}
+        it.update(extra)
+        salida.append(it)
+
+    leidos = n_href = 0
+    for tramo in _ipc_tramos(visible):
+        n_href += len(IPC_HREF_CUENTA.findall(tramo))
+        for href_a, texto_a in _ipc_links(tramo):
+            leidos += 1
+            crudo = _href(href_a)
+            if not crudo or re.match(r"^(#|javascript:|mailto:|tel:)", crudo, re.I):
+                continue        # un boton o un ancla: no enlaza nada
+            # CUALQUIER link del bloque cuenta. Al 29-dic-2026 son seis y no
+            # hay ninguno mas: uno nuevo, sea lo que sea, tiene que sonar.
+            #
+            # Absoluta o desde la raiz, como siempre. Un href relativo se
+            # resuelve como lo resuelve el navegador: contra la pagina visible.
+            url = _absoluta(crudo, base)
+            if not url and re.match(r"^\.{0,2}/|^[A-Za-z0-9_%~-]", crudo) \
+                    and not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", crudo):
+                url = urljoin(IPC_VISIBLE, crudo)
+            etiqueta = _limpiar(texto_a)
+            if not url:
+                _suena(f"ENLACE ILEGIBLE en Series historicas: {crudo[:200]!r} | "
+                       f"{etiqueta}", base, "html",
+                       "no se pudo leer la direccion del enlace; NO se bajo")
+                continue
+            url, esquema = _a_https_mismo_host(url, base)
+            # El #ancla no viaja al servidor: con o sin ella es el mismo
+            # archivo. Y el host no distingue mayusculas.
+            url = url.split("#", 1)[0]
+            mh = HOST.match(url)
+            if mh:
+                url = url[:mh.end()].lower() + url[mh.end():]
+            # La extension es la de la RUTA, no la de la ?consulta.
+            ext = _ext_de(url.split("?", 1)[0])
+            nombre = url.split("?", 1)[0].rsplit("/", 1)[-1] or url
+            if url in vistos:
+                continue
+            vistos.add(url)
+
+            if url in IPC_GUARDADOS:
+                enlazados.add(url)
+                it = {
+                    "familia": "IPC", "producto": "archivo",
+                    "etiqueta": etiqueta, "anio": None, "orden": None,
+                    "periodo": None, "periodo_incierto": False,
+                    "url": url, "ext": ext,
+                    "controlado_por": "boveda_indec.py:" + IPC_GUARDADOS[url],
+                    "href_en_la_pagina": crudo,
+                }
+                if esquema:
+                    it["esquema_corregido_por_guarismo"] = "http->https"
+                salida.append(it)
+                continue
+
+            if url in IPC_DESLISTADOS:
+                _suena(f"REAPARECIO en Series historicas: {nombre} | {etiqueta}",
+                       url, ext,
+                       "el bloque Series historicas vuelve a enlazar un archivo "
+                       "que estaba deslistado. Lo guarda boveda_indec.py:"
+                       + IPC_DESLISTADOS[url] + "; NO se bajo aca")
+                continue
+
+            if ext in IPC_EXT_DATOS and _ipc_ruta_sana(url):
+                # LA RED. Se guarda con clave propia: el nombre y un pedazo
+                # de la huella de la URL, para que dos archivos de nombre
+                # parecido no compartan clave.
+                ident = (_slug(nombre, 18)
+                         + hashlib.sha256(url.encode("utf-8")).hexdigest()[:10])
+                it = {
+                    "familia": "IPC", "producto": f"sin clasificar · {url}",
+                    "etiqueta": etiqueta, "anio": 0, "orden": 1,
+                    "periodo": "sinperiodo", "periodo_incierto": False,
+                    "url": url, "ext": ext, "id": ident,
+                    "sin_clasificar": True, "href_en_la_pagina": crudo,
+                }
+                if not url.isascii():
+                    it["url_no_ascii"] = True
+                if esquema:
+                    it["esquema_corregido_por_guarismo"] = "http->https"
+                salida.append(it)
+                _suena(f"NUEVO EN LA PAGINA: {nombre} | {etiqueta}", url, ext,
+                       "archivo de datos que el bloque Series historicas "
+                       "enlaza y que no es ninguno de los seis que este "
+                       "control espera. Se intenta bajar y guardar SIN "
+                       "CLASIFICAR: el resultado esta en la entrada de tipo "
+                       "archivo con la misma url. Falta clasificarlo en el "
+                       "codigo",
+                       nuevo_en_la_pagina=True)
+                continue
+
+            _suena(f"ENLACE NO RECONOCIDO en Series historicas: {nombre} | "
+                   f"{etiqueta}", url, ext or "html",
+                   "la pagina del IPC enlaza en Series historicas algo que no "
+                   "es un archivo de datos de indec.gob.ar/ftp/cuadros/ "
+                   "(xls, xlsx, csv, txt o zip); NO se bajo")
+
+    if n_href != leidos:
+        _suena(f"ENLACES SIN LEER en Series historicas: {n_href} href en el "
+               f"bloque, {leidos} leidos", base, "html",
+               "el bloque tiene atributos href que Guarismo no pudo leer como "
+               "enlace; puede haber un archivo nuevo que NO se bajo: mirar la "
+               "pagina archivada")
+    if salida:
+        # Con cero links no se agrega nada: eso ya suena como hueco (16).
+        for url, clave in IPC_GUARDADOS.items():
+            if url not in enlazados:
+                _suena(f"FALTA {clave}: no se leyo en el bloque Series "
+                       f"historicas un enlace a {url.rsplit('/', 1)[-1]}",
+                       url, _ext_de(url),
+                       "en el bloque Series historicas, tal como lo lee "
+                       "Guarismo, no hay un enlace a este archivo, que la "
+                       "boveda baja por direccion fija desde boveda_indec.py. "
+                       "Puede estar congelado o enlazado de otra forma: mirar "
+                       "la pagina archivada",
+                       falta_esperado=True)
+    return salida
+
+
 REM_CORTE = re.compile(r"<br\s*/?>|</?(?:div|p|li|tr|td|h[1-6])\b[^>]*>", re.I)
 REM_LINK = re.compile(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S | re.I)
 REM_FIJOS = (
@@ -2221,6 +2582,7 @@ ETIQUETADORES = {
     "rem": etiquetar_rem,
     "itcrm_metodologias": etiquetar_itcrm_metodologias,
     "itcrm": etiquetar_itcrm,
+    "ipc": etiquetar_ipc,
     "colocaciones": etiquetar_colocaciones,
     "cronograma_licitaciones": etiquetar_cronograma_licitaciones,
     "noticias_finanzas": etiquetar_noticias_finanzas,
@@ -2784,6 +3146,10 @@ def main(argv=None):
             }
             if error_etq:
                 ent_pag["error_etiquetador"] = error_etq
+            if cfg.get("pagina_visible"):
+                # (18): la URL que se baja es la del contenido; esta es la
+                # que muestra el navegador.
+                ent_pag["pagina_visible"] = cfg["pagina_visible"]
             if firma is not None:
                 ent_pag["firma_listado"] = firma
                 ent_pag["mes_listado"] = mes_pag
@@ -2831,12 +3197,23 @@ def main(argv=None):
         raros = [i for i in items if i["periodo_incierto"]]
         inciertos += len(raros)
         for r in raros:
-            entradas.append({
+            ent_raro = {
                 "fuente": fuente, "tipo": "etiqueta_no_resuelta",
                 "etiqueta_cruda": r["etiqueta"], "anio": r["anio"],
                 "url": r["url"], "capturado_utc": capturado,
                 "nota": "no se pudo leer el periodo desde la etiqueta; NO se archivo",
-            })
+            }
+            if r.get("nota"):
+                # (18): cuando el etiquetador trae su nota, el renglon NO es
+                # una etiqueta que escribio la fuente: es un aviso que arma
+                # Guarismo, y se dice. Solo la fuente del IPC trae nota; las
+                # demas quedan como estaban.
+                ent_raro["nota"] = r["nota"]
+                ent_raro["aviso_de_guarismo"] = True
+                for extra in ("falta_esperado", "nuevo_en_la_pagina"):
+                    if r.get(extra):
+                        ent_raro[extra] = True
+            entradas.append(ent_raro)
             print(f"   [mecD] {fuente:<22} etiqueta sin resolver: "
                   f"{r['etiqueta']!r} ({r['anio']}) — {r['url'].rsplit('/', 1)[-1]}")
         for r in items:
@@ -2874,8 +3251,23 @@ def main(argv=None):
         else:
             elegidos = ([i for i in items if not i["periodo_incierto"]]
                         if backfill else seleccionar(items))
+        # (18) CONTROL DE ENLACE: lo que la pagina enlaza y OTRO modulo
+        # guarda no se baja aca, tampoco en backfill. Queda escrito en el
+        # manifiesto junto a la pagina de ese dia: es la constancia de que la
+        # fuente lo enlazaba.
+        controlados = [i for i in items if i.get("controlado_por")]
+        if controlados:
+            elegidos = [i for i in elegidos if not i.get("controlado_por")]
+            ent_pag["enlaces_controlados"] = [
+                {"url": i["url"], "etiqueta": i["etiqueta"],
+                 "guardado_por": i["controlado_por"],
+                 "href_en_la_pagina": i.get("href_en_la_pagina")}
+                for i in controlados]
         nota = "  [cadencia archivo: los archivos van solo con --backfill]" \
             if archivo_cerrado else ""
+        if controlados:
+            nota += (f"  [{len(controlados)} controlados: los guarda otro "
+                     f"modulo, aca no se bajan]")
         print(f"   [mecD] {fuente:<22} {len(items)} links · "
               f"{len(raros)} sin resolver · {len(elegidos)} a capturar{nota}")
 
@@ -2930,7 +3322,8 @@ def main(argv=None):
                               "fecha_en_la_agenda", "agenda_distinta_de_etiqueta",
                               "url_no_ascii", "conflicto_celda_vs_nombre",
                               "estado_en_el_nombre", "anio_de_la_pagina",
-                              "hora_en_la_pagina", "id", "datetime_en_la_pagina"):
+                              "hora_en_la_pagina", "id", "datetime_en_la_pagina",
+                              "sin_clasificar", "href_en_la_pagina"):
                     if extra in it:
                         entrada[extra] = it[extra]
                 if ufin and ufin != it["url"]:
@@ -2977,7 +3370,8 @@ def main(argv=None):
                               "fecha_en_la_agenda", "agenda_distinta_de_etiqueta",
                               "url_no_ascii", "conflicto_celda_vs_nombre",
                               "estado_en_el_nombre", "anio_de_la_pagina",
-                              "hora_en_la_pagina", "id", "datetime_en_la_pagina"):
+                              "hora_en_la_pagina", "id", "datetime_en_la_pagina",
+                              "sin_clasificar", "href_en_la_pagina"):
                     if extra in it:
                         entrada[extra] = it[extra]
                 huecos += 1
