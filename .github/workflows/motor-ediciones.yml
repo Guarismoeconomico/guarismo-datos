@@ -1,0 +1,122 @@
+name: Guarismo motor versiones capturadas (manual, solo lectura)
+
+# Workflow MANUAL de motor/ediciones.py: la busqueda de la "hoja de versiones
+# capturadas" (D3, consultas 23.116-A a 23.120). Por ahora es SOLO la busqueda:
+# todavia no hay hoja, ni paquete, ni ventanilla para esta plantilla. NO tiene
+# reloj y no lo va a tener.
+#
+# El disparo por "push" es SOLO para la rama de prueba versiones-capturadas: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada. Corre con los valores por defecto de abajo.
+#
+# QUE HACE
+#   Arma el indice de capturas del Excel del INDEC y, entre las capturas de los
+#   dos dias pedidos, arma la tabla de meses por planillas guardadas: una
+#   columna por la planilla que traia la primera captura y por cada planilla
+#   guardada despues, hasta la ultima. Vuelve a bajar y a comprobar cada captura
+#   que cuenta. Imprime la tabla y la adjunta a la corrida en ediciones.json.
+#   No resta ni calcula variaciones: dice IGUAL o DISTINTO.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec). NO lleva
+#   SUPABASE_*. El unico archivo que escribe es ediciones.json, en la maquina de
+#   la corrida, que se adjunta.
+#
+# QUE MIRAR EN EL LOG
+#   · "N capturas, N que sirven": si no son iguales, ver cuales no.
+#   · "Excel guardados que ningun manifiesto nombra: N": si N no es 0 y alguno
+#     cae en el tramo, tiene que aparecer en la tabla como SIN_REGISTRO, y las
+#     capturas que le siguen, hasta la proxima planilla guardada, no se cuentan.
+#   · "Registros con un nombre que el indice no lee: N": tiene que ser 0. Si no,
+#     no hay tabla: la corrida corta y dice por que.
+#   · "N registros de descarga en el tramo · N capturas validas que se cuentan
+#     · N descargas fallidas": los registros son las validas, las fallidas y lo
+#     que no se puede usar.
+#   · "descarga fallida (no cambia la tabla)": una linea por cada una, con el
+#     motivo. Y "dias sin ninguna captura de esta serie": los dias del tramo de
+#     los que no hay captura, o solo descargas fallidas.
+#   · Una linea por planilla: el dia en que se guardo tiene que ser el de una
+#     edicion NUEVA de la fuente, y la huella, la de la boveda.
+#   · La tabla: una fila por mes. El asterisco marca un valor distinto del de
+#     la columna anterior.
+#   · "NO SE PUEDE USAR": que es y donde cae. La columna que le sigue dice "NO
+#     SE COMPARA con la anterior". Ese cartel tambien puede salir sin nada
+#     dibujado antes, si entre las dos columnas pudo guardarse una planilla sin
+#     registro (que por la hora de su nombre va mas arriba).
+#   · "con este tramo no hay tabla": la primera o la ultima captura no puede
+#     ser punta de tabla, y dice por que. Es una respuesta, no una falla.
+#   · "✗ no hay tabla": el archivo tiene algo que no se sabe donde cae, o una
+#     captura no se pudo comprobar. No se entrega ningun numero.
+#   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
+#     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
+#     1-sep, el 24-sep, el 21-oct, el 24-nov y el 21-dic, y julio: no figura ·
+#     149.64792298456885 · 149.79189486575558 · 149.92406240377497 ·
+#     150.55161751515627.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "indec_emae_desest, indec_emae_original o indec_emae_tendencia"
+        required: true
+        default: "indec_emae_desest"
+      periodo:
+        description: "El mes, o el primero si son varios (AAAA-MM)"
+        required: true
+        default: "2026-07"
+      periodo2:
+        description: "El ultimo mes, si son varios (AAAA-MM). Hasta 36 meses"
+        required: false
+        default: ""
+      fecha:
+        description: "Dia de la primera captura (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-09-01"
+      fecha2:
+        description: "Dia de la ultima captura (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-21"
+  push:
+    branches: [versiones-capturadas]
+    paths: [".github/workflows/motor-ediciones.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  ediciones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Armar la tabla de versiones capturadas (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
+          PERIODO: ${{ inputs.periodo || '2026-07' }}
+          PERIODO2: ${{ inputs.periodo2 || '' }}
+          FECHA: ${{ inputs.fecha || '2026-09-01' }}
+          FECHA2: ${{ inputs.fecha2 || '2026-12-21' }}
+        run: python motor/ediciones.py --serie="$SERIE" --periodo="$PERIODO" --periodo2="$PERIODO2" --fecha="$FECHA" --fecha2="$FECHA2" --salida=ediciones.json
+
+      - name: Adjuntar el resultado a la corrida
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: versiones-capturadas-${{ github.run_id }}
+          path: ediciones.json
+          retention-days: 30
+          if-no-files-found: warn
