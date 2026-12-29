@@ -26,9 +26,20 @@ QUE LLEVA (el mismo guarismo.paquete/2: hoja, archivos, sellos)
        huella, y si la guardo o no.
 
     3. QUE NO HAY OTRAS (T3: "cada planilla que Guarismo guardo despues").
-       Viaja la cadena de anclajes ENTERA, una sola vez, con los sellos en
-       orden, hasta el sello que cierra: el primero que cubre un anclaje que
-       llega hasta 6 horas y 15 minutos despues de la ultima captura. Y viajan
+       Viaja la cadena de anclajes ENTERA, una sola vez, hasta el sello que
+       cierra: el primero que cubre un anclaje que llega hasta 6 horas y 15
+       minutos despues de la ultima captura.
+       LOS SELLOS (23.124-B, 29-dic-2026; el criterio de la 23.92-A): viajan
+       los de las capturas que la hoja NOMBRA (su planilla y su registro) y
+       el de cierre, y entre todos se reparten la cadena entera, cada tramo
+       arrancando donde cerro el anterior. De los registros de las capturas
+       que la hoja solo CUENTA no viaja un sello propio: cada uno tiene que
+       estar listado, con su huella, en un anclaje de esa cadena, y entonces
+       queda sellado por el sello siguiente del paquete (el de la captura
+       nombrada siguiente o el de cierre), no por el de su dia. Si el de
+       cierre todavia no viaja, el ultimo sello es el del registro de la
+       ultima captura. Los sellos diarios siguen publicados en sellos/ para
+       quien quiera mirar uno. Y viajan
        los DEMAS registros de descarga que pueden caer en el tramo y que la
        hoja no cuenta: una descarga fallida, una corrida parcial que no pidio
        este archivo, o una captura que la hoja nombra como algo que no se
@@ -131,7 +142,7 @@ for _f in (sys.stdout, sys.stderr):
 
 # La hoja que este paquete conoce (motor/hoja_ediciones.py). Va escrito aca y
 # no importado, igual que en paquete.py.
-HOJA_VERSIONES = ("guarismo.hoja/2", "plantilla-versiones-2026-12-29a", "versiones_capturadas")
+HOJA_VERSIONES = ("guarismo.hoja/2", "plantilla-versiones-2026-12-29b", "versiones_capturadas")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVO = "emae_mensual"    # el archivo del INDEC de las series que esta hoja conoce
 
@@ -187,7 +198,8 @@ def leer_hoja(hoja):
                 otros[g["registro"]] = g.get("sha256_registro")
     cuentan = []
     for r in registros:
-        if not isinstance(r, dict):
+        if not isinstance(r, dict) or set(r) != {"capturado_utc", "registro", "sha256_registro",
+                                                 "anclaje_registro", "columna", "guardo"}:
             raise ErrorPaquete("un registro de la hoja con forma desconocida")
         col = columnas[_lugar(r.get("columna"), len(columnas), "una columna")]
         if col.get("tipo") != "planilla":
@@ -201,7 +213,6 @@ def leer_hoja(hoja):
         cuentan.append({
             "rotulo": "registro de la " + _rotulo(r.get("capturado_utc")),
             "clave": clave, "sha256": sha, "anclaje": r.get("anclaje_registro"),
-            "dia_de_sello": r.get("sello_registro"),
             # lo que controlar_registro necesita para ver que dice lo que dice la hoja
             "como_captura": {"rotulo": "registro de la " + _rotulo(r.get("capturado_utc")),
                              "objeto": de_columna.get("objeto"),
@@ -270,7 +281,7 @@ def _entrada(clave, datos):
 def pruebas_ediciones(s3, bucket, hoja, sellos, raiz):
     """(archivos, sellos, cuenta) del paquete de la hoja de versiones."""
     caps, cuentan, primera, ultima, otros = leer_hoja(hoja)
-    crudos, dias, citados, dichos = {}, set(), set(), set()
+    crudos, dias, citados, dichos, ancla = {}, set(), set(), set(), {}
 
     def traer(clave, sha, dia, anclaje, r):
         if not (isinstance(clave, str) and clave.startswith(PREFIJO_INDEC)):
@@ -292,6 +303,7 @@ def pruebas_ediciones(s3, bucket, hoja, sellos, raiz):
         dias.add(dia)
         citados.add(anclaje)
         dichos.add((anclaje, dia))
+        ancla[clave] = anclaje
 
     # 1. Las capturas que la hoja nombra: planilla y registro
     for cap in caps:
@@ -305,7 +317,16 @@ def pruebas_ediciones(s3, bucket, hoja, sellos, raiz):
     nombrados = set(crudos)
     # 2. El registro de cada captura que la hoja cuenta
     for x in cuentan:
-        traer(x["clave"], x["sha256"], x["dia_de_sello"], x["anclaje"], x["rotulo"])
+        if x["clave"] in nombrados:      # el de una captura que la hoja nombra: ya esta
+            if _sha(crudos[x["clave"]]) != x["sha256"] or ancla[x["clave"]] != x["anclaje"]:
+                raise ErrorPaquete(f"{x['rotulo']}: la hoja le da dos huellas o dos anclajes")
+        else:                            # 23.124-B: sin sello propio
+            if not isinstance(x["anclaje"], str):
+                raise ErrorPaquete(f"{x['rotulo']}: la hoja no dice que anclaje lo lista")
+            crudos[x["clave"]] = _leer(s3, bucket, x["clave"])
+            if _sha(crudos[x["clave"]]) != x["sha256"]:
+                raise ErrorPaquete(f"{x['rotulo']}: el objeto de R2 no da el sha de la hoja")
+            citados.add(x["anclaje"])
         texto = crudos[x["clave"]].decode("utf-8")
         _controlar_interno(texto, x["rotulo"])
         controlar_registro(texto, x["como_captura"])
@@ -365,9 +386,15 @@ def pruebas_ediciones(s3, bucket, hoja, sellos, raiz):
             dia = cap[que]["dia_de_sello"]
             controlar_listado(usados[dia]["cadena"]["pasos"], cap[que]["anclaje"], dia, clave, sha,
                               f"{cap['rotulo']}, {que}")
+    # Cada registro que la hoja cuenta, listado con su huella en un anclaje de
+    # la cadena del paquete (23.124-B)
+    de_que_sello = {p["clave"]: dia for dia in usados for p in usados[dia]["cadena"]["pasos"]}
     for x in cuentan:
-        controlar_listado(usados[x["dia_de_sello"]]["cadena"]["pasos"], x["anclaje"],
-                          x["dia_de_sello"], x["clave"], x["sha256"], x["rotulo"])
+        dia = de_que_sello.get(x["anclaje"])
+        if dia is None:
+            raise ErrorPaquete(f"{x['rotulo']}: su anclaje no esta en la cadena del paquete")
+        controlar_listado(usados[dia]["cadena"]["pasos"], x["anclaje"], dia, x["clave"],
+                          x["sha256"], x["rotulo"])
 
     # 4. Los demas registros que pueden caer en el tramo
     leidos = [x for x in (_anclaje_leido(p["texto"]) for d in sorted(usados)
