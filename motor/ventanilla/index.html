@@ -57,6 +57,21 @@
   table.datos td.sin { color: var(--gris); }
   table.datos tr.sigue td { border-top: 0; padding-top: 0; }
   table.datos .rot { display: none; }
+  /* La tabla de versiones puede traer muchas columnas de numeros largos: el mes no se parte
+     y, si no entra, la tabla se corre de costado adentro de su marco (no la pagina). */
+  .ancha { overflow-x: auto; }
+  /* PAGINAVERSIONES: cuando la tabla no entra, una sombra en el borde avisa que sigue
+     (se va sola al llegar a la punta) y el marco se puede enfocar y correr con el teclado. */
+  .ancha.corre {
+    background:
+      linear-gradient(to right, var(--papel) 30%, rgba(255,255,255,0)) left center / 36px 100% no-repeat local,
+      linear-gradient(to left, var(--papel) 30%, rgba(255,255,255,0)) right center / 36px 100% no-repeat local,
+      linear-gradient(to right, rgba(29,36,32,.22), rgba(29,36,32,0)) left center / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgba(29,36,32,.22), rgba(29,36,32,0)) right center / 12px 100% no-repeat scroll;
+  }
+  .ancha.corre:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+  table.datos.muchas tbody th, table.datos.muchas td { white-space: nowrap; padding-right: 14px; }
+  table.datos.muchas thead th { min-width: 9em; }
   .sin-valor { margin: 8px 0; }
   .sin-valor .mes { display: block; font-weight: 600; }
   h3.parte { font-size: .95rem; margin: 18px 0 4px; color: var(--tinta); }
@@ -71,6 +86,7 @@
     table.datos tr.sigue { border-top: 0; padding-top: 0; }
     table.datos th, table.datos td { border-top: 0; padding: 2px 0; }
     table.datos td.valor { white-space: normal; }
+    table.datos.muchas tbody th, table.datos.muchas td { white-space: normal; padding-right: 0; }
     table.datos .rot { display: block; font-size: .78rem; color: var(--gris); font-weight: 400; }
   }
   ul.controles { list-style: none; padding: 0; margin: 0; }
@@ -162,7 +178,7 @@
   capturado, el valor adentro, el anclaje, la cadena hasta el sello diario y el sello en Bitcoin.
   Para eso consulta el repositorio público de Guarismo y tres exploradores públicos de Bitcoin
   (Blockstream, mempool.space y BlockCypher); el sello se da por confirmado cuando coinciden dos.
-  En la hoja de primera versión se revisa, además, que las listas diarias de lo guardado no muestren otra captura en el medio. El código de esta ventanilla es público:
+  En la hoja de primera versión y en la de versiones capturadas se revisa, además, que las listas diarias de lo guardado no muestren otra captura en el medio. El código de esta ventanilla es público:
   <a href="https://github.com/Guarismoeconomico/guarismo-datos/tree/main/motor/ventanilla" rel="noopener">motor/ventanilla</a>.</p>
   <p id="version" class="tecnico"></p>
 </footer>
@@ -234,7 +250,28 @@ function cartelPrimera(r) {
   }
   return null;
 }
-const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2");
+// Dos hojas comparten el esquema guarismo.hoja/2: la de versiones capturadas se reconoce por su tipo.
+const ES_VERSIONES = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2" && r.hoja.tipo === "versiones_capturadas");
+const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r);
+// La hoja de versiones capturadas (testigo: PAGINAVERSIONES). Igual que la de primera version:
+// la bajada dice lo que de verdad se comprobo.
+function cartelVersiones(r) {
+  const bien = (nombre) => r.controles.some((c) => c.nombre === nombre && c.estado === "ok");
+  const hay = (nombre) => r.controles.some((c) => c.nombre === nombre);
+  const con = (estado) => r.controles.some((c) => c.estado === estado);
+  if (r.veredicto === "COMPROBADA" && bien("continuidad")) {
+    return ["✅", "Hoja comprobada", "Los valores, las capturas y el texto de la hoja coinciden con lo que Guarismo guardó y selló, hasta el sello en Bitcoin." +
+      " Las listas diarias selladas de lo guardado no muestran, entre la primera y la última captura de la hoja, otra captura de esta planilla ni otra planilla guardada que las que la hoja dice." +
+      (bien("primera_del_archivo") ? " Tampoco muestran ninguna captura de esta planilla anterior a la primera captura del archivo." : "") + P_FIN];
+  }
+  if (r.veredicto === "PARCIAL") {
+    const resto = con("no_consultado") ? FALTO_CONSULTA : con("pendiente") ? SELLO_PENDIENTE : "";
+    const soloEso = r.controles.every((c) => c.estado !== "no_comprobable" || c.nombre === "no_se_puede_usar");
+    if (hay("no_se_puede_usar") && soloEso) return ["⚠️", "Comprobada en parte", "Lo que se pudo revisar coincide. La hoja dice que entre su primera y su última captura hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía." + resto + P_FIN];
+    return ["⚠️", "Comprobada en parte", "Lo que se pudo revisar coincide. Hay una parte de lo que dice la hoja que con este paquete no se puede comprobar; abajo dice cuál y por qué." + resto];
+  }
+  return null;
+}
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
   "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 function fechaLarga(iso) {
@@ -393,9 +430,78 @@ function mostrarPrimera(r, t) {
   $("hoja-primera").replaceChildren(...partes);
 }
 
+// La hoja de versiones capturadas. Como en la de primera version, cada palabra sale de
+// hoja.texto, que la ventanilla ya rehizo y comparo: esta pagina no redacta nada de la hoja.
+// Lo unico propio son dos subtitulos ("Notas" y "Las capturas y sus sellos").
+function mostrarVersiones(r, t) {
+  const partes = [];
+  partes.push(parrafo([dicho(t.titulo), dicho(t.numero)].filter((x) => x).join(" · "), "titulo-hoja"));
+  if (dicho(t.presentacion)) partes.push(parrafo(t.presentacion, "nota"));
+  lista(t.pregunta).forEach((x, i) => { const p = parrafo(x, "pregunta"); if (!i) p.id = "hp-pregunta"; partes.push(p); });
+  partes.push(...lista(t.definicion).map((x) => parrafo(x, "hecho")));
+  if (dicho(t.sostiene)) partes.push(parrafo(t.sostiene, "hecho"));
+  const col = lista(t.columnas), filas = [];
+  for (const f of (Array.isArray(t.filas) ? t.filas : [])) {
+    if (!f || typeof f !== "object") continue;
+    if (Array.isArray(f.celdas)) {            // varios meses: una fila por mes, una columna por planilla
+      if (f.celdas.length !== col.length - 1) continue;
+      filas.push(fila("", cabecera(dicho(f.mes) || "—"), ...f.celdas.map((x, i) =>
+        celda("td", "cell", dicho(x) || "—", { clase: /\d/.test(String(x)) ? "valor" : "sin", rotulo: col[i + 1] }))));
+    } else if (col.length === 3) {             // un mes: una fila por planilla
+      if (dicho(f.planilla)) {
+        filas.push(fila("", cabecera(f.planilla), celda("td", "cell", dicho(f.valor) || "—", { clase: /\d/.test(String(f.valor)) ? "valor" : "sin", rotulo: col[1] }),
+          celda("td", "cell", dicho(f.comparado) || "—", { rotulo: col[2] })));
+      } else {                                // algo que no se puede usar: ocupa la fila entera
+        const n = celda("td", "cell", dicho(f.comparado) || "—", { clase: "sin", ancho: 3 });
+        n.setAttribute("aria-colspan", "3");
+        filas.push(fila("", n));
+      }
+    }
+  }
+  if (filas.length) {
+    const tb = tabla(col, filas, "hp-pregunta"), marco = document.createElement("div");
+    marco.className = "ancha";
+    if (t.filas.some((f) => f && Array.isArray(f.celdas))) {   // varios meses
+      tb.classList.add("muchas");
+      marco.classList.add("corre");
+      marco.tabIndex = 0;
+      marco.setAttribute("role", "region");
+      marco.setAttribute("aria-labelledby", "hp-pregunta");
+    }
+    marco.append(tb);
+    partes.push(marco);
+  }
+  partes.push(...lista(t.notas_tabla).map((x) => parrafo(x, "nota")));
+  const mala = t.no_se_puede_usar;
+  if (mala && typeof mala === "object" && dicho(mala.titulo) && dicho(mala.texto)) partes.push(subtitulo(mala.titulo), parrafo(mala.texto, "nota"));
+  const notas = lista(t.notas);
+  if (notas.length) partes.push(subtitulo("Notas"), ...notas.map((x) => parrafo(x, "nota")));
+  const origen = lista(t.origen);
+  if (origen.length) {
+    const d = document.createElement("div");
+    d.className = "origen";
+    d.append(...origen.map((x) => parrafo(x)));
+    partes.push(d);
+  }
+  const cs = lista(t.columnas_sellos), caps = [];
+  for (const c of (Array.isArray(t.capturas) ? t.capturas : [])) {
+    if (!c || typeof c !== "object" || cs.length !== 4) continue;
+    caps.push(fila("", cabecera(dicho(c.captura) || "—"), ...[c.planilla, c.sello_planilla, c.sello_registro].map((x, i) =>
+      celda("td", "cell", dicho(x) || "—", { rotulo: cs[i + 1] }))));
+  }
+  if (caps.length || lista(t.sellos).length) {
+    partes.push(subtitulo("Las capturas y sus sellos", "hp-capturas"));
+    if (caps.length) partes.push(tabla(cs, caps, "hp-capturas"));
+    partes.push(...lista(t.sellos).map((x) => parrafo(x, "nota")));
+  }
+  for (const x of [dicho(t.alcance), dicho(t.comprobar)]) if (x) partes.push(parrafo(x, "nota"));
+  $("hoja-primera").replaceChildren(...partes);
+}
+
 function mostrar(r) {
-  const primera = ES_PRIMERA(r);
-  const [icono, titulo, bajada] = (primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+  const versiones = ES_VERSIONES(r);
+  const primera = ES_PRIMERA(r) || versiones;   // las dos se dibujan en el mismo lugar y ordenan igual sus controles
+  const [icono, titulo, bajada] = (versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
   estado(r.veredicto, icono, titulo, bajada);
   const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
@@ -404,7 +510,9 @@ function mostrar(r) {
   $("hoja-siempre").hidden = Boolean(t && primera);
   $("hoja-primera").hidden = !(t && primera);
   $("hoja-primera").replaceChildren();
-  if (t && primera) {
+  if (t && versiones) {
+    mostrarVersiones(r, t);
+  } else if (t && primera) {
     mostrarPrimera(r, t);
   } else if (t) {
     $("hoja").hidden = false;
@@ -434,7 +542,7 @@ function mostrar(r) {
   if (primera) {
     // Primero la hoja y el paquete, despues cada mes (continuidad e historia),
     // despues las capturas y los sellos. Dentro de cada tanda, el orden en que vinieron.
-    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) ? 1 : 2);
+    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) || g.rotulo === "capturas del tramo" ? 1 : 2);
     const orden = grupos.map((g, i) => [tanda(g), i, g]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     grupos.splice(0, grupos.length, ...orden.map((x) => x[2]));
   }
