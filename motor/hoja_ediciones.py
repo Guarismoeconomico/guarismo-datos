@@ -110,7 +110,11 @@ for _f in (sys.stdout, sys.stderr):
 
 ESQUEMA = "guarismo.hoja/2"
 # Cambia con CADA cambio de texto, igual que en hoja.py.
-PLANTILLA = "plantilla-versiones-2026-12-29a"
+# 29b (23.124-B): los registros de las capturas que cuentan ya no llevan el dia
+# de su sello. La hoja no lo imprime y el paquete no trae ese sello: la
+# ventanilla consulta los sellos de las capturas que la hoja nombra y el de
+# cierre, y de los demas registros comprueba que estan en la cadena.
+PLANTILLA = "plantilla-versiones-2026-12-29b"
 TOPE = 36                           # meses por hoja (23.118-A)
 
 T1 = "GUARISMO · Hoja de versiones capturadas"
@@ -571,8 +575,7 @@ def armar_hoja(r):
             "pedido": {"serie": serie, "periodos": periodos, "fecha": fecha, "fecha2": fecha2},
             "capturas": capturas, "tramo": tramo, "columnas": columnas,
             "registros": [{k: x[k] for k in ("capturado_utc", "registro", "sha256_registro",
-                                              "anclaje_registro", "sello_registro", "columna",
-                                              "guardo")}
+                                              "anclaje_registro", "columna", "guardo")}
                           for x in registros],
             "texto": _texto(serie, periodos, forma, capturas, tramo, columnas)}
 
