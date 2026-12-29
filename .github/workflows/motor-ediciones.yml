@@ -66,8 +66,10 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #   · El paquete: cuantas planillas (las de la hoja), cuantos registros "de las
 #     capturas que la hoja cuenta" (el mismo N de la hoja) y cuantos "los demas
 #     del tramo" (descargas fallidas, corridas parciales), ya cruzados con la
-#     hoja: "en el tramo no hay otro registro ni otra planilla"; cuantos anclajes y
-#     sellos, y cuanto pesa. Con "⚠", lo que quedo afuera y por que: no es una
+#     hoja: "en el tramo no hay otro registro ni otra planilla"; cuantos anclajes
+#     (la cadena entera) y cuantos sellos: solo los de las capturas que la hoja
+#     nombra y el de cierre (23.124-B; con los valores por defecto, 5), y cuanto
+#     pesa. Con "⚠", lo que quedo afuera y por que: no es una
 #     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
 #   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
 #     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
