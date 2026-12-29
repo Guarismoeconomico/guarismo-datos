@@ -1,0 +1,65 @@
+name: Guarismo medir formas (manual, solo lectura)
+
+# Workflow MANUAL de medir_formas.py. NO tiene reloj y no lo va a tener.
+#
+# POR QUE EXISTE (28-dic-2026)
+#   medir_planillas.py encontro dos objetos con extension .xls que son una
+#   pagina HTML (capturas del 3-sep-2026, anteriores a la guardia _es_html).
+#   Este barrido mira como EMPIEZA cada objeto guardado bajo boveda/ y lo
+#   compara con lo que promete su extension, en todos los modulos. Mira solo
+#   el comienzo: "coincide" no prueba que el archivo este entero ni que se
+#   pueda abrir (ver LIMITES en el script). Es una medicion, no un veredicto:
+#   no borra, no mueve ni marca nada.
+#
+# El disparo por "push" es SOLO para la rama de prueba medir-revisiones: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. El script usa dos llamadas, listar
+#   y leer (y de cada objeto pide solo el comienzo), y no tiene ninguna que
+#   escriba.
+#
+# QUE MIRAR EN EL LOG
+#   · La primera linea de datos: cuantos objetos y cuantos .sha256.
+#   · La tabla por modulo y extension, y la fila TOTAL.
+#   · DISTINTOS: uno por uno, con lo que dice la extension y como empieza.
+#   · SIN REGLA y NO LEIDOS: no son un "coincide".
+#   · La ultima linea tiene que decir "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [medir-revisiones]
+    paths: [".github/workflows/medir-formas.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las mismas de motor-hoja. Si un paquete
+      # no coincide con su huella, pip frena y la corrida queda en rojo: no se
+      # toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Barrido de formas (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python medir_formas.py
