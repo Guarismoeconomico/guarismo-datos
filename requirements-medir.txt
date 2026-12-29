@@ -1,0 +1,8 @@
+# Dependencias de las herramientas de MEDIR (medir_planillas.py). NO son del
+# motor de informes: motor/requirements.txt no cambia (consulta 23.108-A,
+# 28-dic-2026). Fijadas por huella, igual que las del motor: si un paquete no
+# coincide con su huella, pip frena y la corrida queda en rojo. No se toca la
+# huella para que pase.
+#
+# xlrd: lee los .xls (BIFF). Python puro, sin dependencias propias.
+xlrd==2.0.2 --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
