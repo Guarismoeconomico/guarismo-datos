@@ -1,10 +1,11 @@
 name: Guarismo motor versiones capturadas (manual, solo lectura)
 
-# Workflow MANUAL de motor/ediciones.py y motor/hoja_ediciones.py: la busqueda
-# de la "hoja de versiones capturadas" (D3, consultas 23.116-A a 23.120 y
-# 23.123-B) y su hoja canonica. Todavia no hay paquete ni ventanilla para esta
-# plantilla: LA HOJA ES DE PRUEBA y no se entrega a nadie. NO tiene reloj y no
-# lo va a tener.
+# Workflow MANUAL de motor/ediciones.py, motor/hoja_ediciones.py y
+# motor/paquete_ediciones.py: la busqueda de la "hoja de versiones capturadas"
+# (D3, consultas 23.116-A a 23.120 y 23.123-B), su hoja canonica y su paquete de
+# prueba. Todavia NINGUNA VENTANILLA comprueba esta plantilla: LA HOJA Y EL
+# PAQUETE SON DE PRUEBA y no se entregan a nadie. NO tiene reloj y no lo va a
+# tener.
 #
 # El disparo por "push" es SOLO para la rama de prueba versiones-capturadas: un
 # workflow nuevo no se puede correr a mano hasta que esta en main. En main no
@@ -19,12 +20,15 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #   No resta ni calcula variaciones: dice IGUAL o DISTINTO.
 #   Con ese resultado arma la hoja canonica, con los textos aprobados (T1 a
 #   T17d), y la adjunta con su sha256. El paso de la hoja no lleva claves.
+#   Y arma el paquete de prueba de esa hoja: las planillas, el registro de cada
+#   captura que la hoja cuenta, los demas registros del tramo, la cadena de
+#   anclajes entera y los sellos.
 #
 # SOLO LECTURA
-#   Lleva solo las credenciales R2_* (las mismas de motor-indec), y solo en el
-#   paso de la busqueda. NO lleva SUPABASE_*. Los unicos archivos que escribe
-#   son ediciones.json, PRUEBA-hoja.json y PRUEBA-hoja.json.sha256, en la
-#   maquina de la corrida, que se adjuntan.
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec), y solo en los
+#   pasos de la busqueda y del paquete. NO lleva SUPABASE_*. Los unicos archivos
+#   que escribe son ediciones.json, PRUEBA-hoja.json, PRUEBA-hoja.json.sha256 y
+#   PRUEBA-paquete.json, en la maquina de la corrida, que se adjuntan.
 #
 # QUE MIRAR EN EL LOG
 #   · "N capturas, N que sirven": si no son iguales, ver cuales no.
@@ -59,6 +63,12 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #     tiene texto aprobado (lo dice), o algo no cierra. La corrida queda en rojo
 #     a proposito; si la busqueda dijo SIN_TRAMO o "con este tramo no hay
 #     tabla", no es una falla del codigo.
+#   · El paquete: cuantas planillas (las de la hoja), cuantos registros "de las
+#     capturas que la hoja cuenta" (el mismo N de la hoja) y cuantos "los demas
+#     del tramo" (descargas fallidas, corridas parciales), ya cruzados con la
+#     hoja: "en el tramo no hay otro registro ni otra planilla"; cuantos anclajes y
+#     sellos, y cuanto pesa. Con "⚠", lo que quedo afuera y por que: no es una
+#     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
 #   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
 #     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
 #     1-sep, el 24-sep, el 21-oct, el 24-nov y el 21-dic, y julio: no figura ·
@@ -130,6 +140,14 @@ jobs:
       - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
         run: sha256sum -c PRUEBA-hoja.json.sha256
 
+      - name: Paquete de prueba (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python motor/paquete_ediciones.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
       - name: Adjuntar el resultado a la corrida
         if: always()
         uses: actions/upload-artifact@v6
@@ -139,5 +157,6 @@ jobs:
             ediciones.json
             PRUEBA-hoja.json
             PRUEBA-hoja.json.sha256
+            PRUEBA-paquete.json
           retention-days: 30
           if-no-files-found: warn
