@@ -454,10 +454,17 @@ def tabla(lector, caps, periodos, fecha, fecha2, huerfanos=(), raros=()):
             continue
         # ...y solo si entre las dos no pudo guardarse una planilla sin registro
         # (una dudosa se dibuja antes de la columna anterior, por su hora)
-        se_compara = anterior is not None and orden[i - 1]["tipo"] == "PLANILLA" and not _entre(
-            sueltas, _utc(anterior["captura"]["origen"]["capturado_utc"]),
-            _utc(item["captura"]["origen"]["capturado_utc"]))
-        item["se_compara"] = se_compara
+        if anterior is None:
+            por = "PRIMERA_COLUMNA"
+        elif orden[i - 1]["tipo"] != "PLANILLA":
+            por = "SIGUE_A_ALGO_QUE_NO_SE_PUEDE_USAR"
+        elif _entre(sueltas, _utc(anterior["captura"]["origen"]["capturado_utc"]),
+                    _utc(item["captura"]["origen"]["capturado_utc"])):
+            por = "PUDO_GUARDARSE_UNA_SIN_REGISTRO"
+        else:
+            por = None
+        se_compara = por is None
+        item["se_compara"], item["no_se_compara_por"] = se_compara, por
         # Dos columnas seguidas con los mismos bytes: se guardo dos veces
         item["mismo_contenido_que_la_anterior"] = anterior is not None and \
             item["captura"]["origen"]["sha256_objeto"] == anterior["captura"]["origen"]["sha256_objeto"]
