@@ -68,8 +68,8 @@ FALLA RUIDOSO
     · T13 ("en todas las capturas validas... la planilla era identica") sale
       solo si no hay nada que no se pueda usar: T12 tiene una variante para
       ese caso y T13 no.
-    · El encabezado de algo que no se puede usar (T17c) va como lo dice el
-      papel, sin mayuscula inicial.
+    · El encabezado de algo que no se puede usar (T17c) va con mayuscula
+      inicial, como en T17b (23.132, 31-dic-2026).
     · La tabla "Las capturas y sus sellos" lleva las capturas que la hoja
       nombra (la primera, la ultima y las que guardaron cada planilla). Las
       demas capturas validas van, una por una, en "registros".
@@ -114,7 +114,7 @@ ESQUEMA = "guarismo.hoja/2"
 # de su sello. La hoja no lo imprime y el paquete no trae ese sello: la
 # ventanilla consulta los sellos de las capturas que la hoja nombra y el de
 # cierre, y de los demas registros comprueba que estan en la cadena.
-PLANTILLA = "plantilla-versiones-2026-12-29b"
+PLANTILLA = "plantilla-versiones-2026-12-31a"
 TOPE = 36                           # meses por hoja (23.118-A)
 
 T1 = "GUARISMO · Hoja de versiones capturadas"
@@ -624,7 +624,7 @@ def _texto(serie, periodos, forma, capturas, tramo, columnas):
         encabezados, previo = ["Mes"], None
         for c in columnas:
             if c["tipo"] != "planilla":
-                encabezados.append(_cual(c))
+                encabezados.append(_mayuscula(_cual(c)))        # 23.132: como en T17b
             else:
                 encabezados.append(f"Planilla guardada el {_guardada(c, capturas)}"
                                    + (T17C_SIGUE if previo == "mala" else ""))
