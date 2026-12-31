@@ -142,7 +142,7 @@ for _f in (sys.stdout, sys.stderr):
 
 # La hoja que este paquete conoce (motor/hoja_ediciones.py). Va escrito aca y
 # no importado, igual que en paquete.py.
-HOJA_VERSIONES = ("guarismo.hoja/2", "plantilla-versiones-2026-12-29b", "versiones_capturadas")
+HOJA_VERSIONES = ("guarismo.hoja/2", "plantilla-versiones-2026-12-31a", "versiones_capturadas")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 ARCHIVO = "emae_mensual"    # el archivo del INDEC de las series que esta hoja conoce
 
