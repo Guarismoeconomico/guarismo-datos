@@ -72,12 +72,14 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #     nombra y el de cierre (23.124-B; con los valores por defecto, 5), y cuanto
 #     pesa. Con "⚠", lo que quedo afuera y por que: no es una
 #     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
-#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2026-12-29a):
+#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2026-12-31a,
+#     con los textos de la 23.125):
 #     ningun control con ✗. Por cada captura que la hoja nombra, sus renglones
 #     de siempre; por cada sello, "publicado" y "bitcoin"; y tres renglones de
-#     "capturas del tramo": "registros" (cada captura que la hoja cuenta tiene
-#     su registro y dice lo mismo), "continuidad" (en el tramo no hay otra
-#     captura ni otra planilla guardada) y, si corresponde,
+#     "las capturas, de la primera a la última": "registros" (cada captura que
+#     la hoja cuenta tiene su registro y coincide con la hoja), "continuidad"
+#     (entre la primera y la ultima no hay otra captura ni otra planilla
+#     guardada) y, si corresponde,
 #     "primera_del_archivo". Con ~, el texto dice que le falta al paquete: no
 #     es una falla. INCOMPLETA es que un explorador de Bitcoin no contesto. Con
 #     NO_COMPROBADA la corrida sale en rojo.
