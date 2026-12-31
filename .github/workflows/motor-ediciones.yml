@@ -72,8 +72,8 @@ name: Guarismo motor versiones capturadas (manual, solo lectura)
 #     nombra y el de cierre (23.124-B; con los valores por defecto, 5), y cuanto
 #     pesa. Con "⚠", lo que quedo afuera y por que: no es una
 #     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
-#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2026-12-31a,
-#     con los textos de la 23.125):
+#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2026-12-31b,
+#     con los textos de la 23.125 y las plantillas de la 23.132):
 #     ningun control con ✗. Por cada captura que la hoja nombra, sus renglones
 #     de siempre; por cada sello, "publicado" y "bitcoin"; y tres renglones de
 #     "las capturas, de la primera a la última": "registros" (cada captura que
@@ -143,9 +143,9 @@ jobs:
           R2_BUCKET: guarismo-crudo
           SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
           PERIODO: ${{ inputs.periodo || '2026-07' }}
-          PERIODO2: ${{ inputs.periodo2 || '' }}
-          FECHA: ${{ inputs.fecha || '2026-09-01' }}
-          FECHA2: ${{ inputs.fecha2 || '2026-12-21' }}
+          PERIODO2: ${{ inputs.periodo2 || '2026-09' }}   # ENSAYO TEMPORAL de la 23.132: vuelve a '' en el commit siguiente
+          FECHA: ${{ inputs.fecha || '2026-09-10' }}   # ENSAYO TEMPORAL: vuelve a 2026-09-01
+          FECHA2: ${{ inputs.fecha2 || '2026-12-15' }}   # ENSAYO TEMPORAL: vuelve a 2026-12-21
         run: python motor/ediciones.py --serie="$SERIE" --periodo="$PERIODO" --periodo2="$PERIODO2" --fecha="$FECHA" --fecha2="$FECHA2" --salida=ediciones.json
 
       - name: Armar la hoja canonica (de prueba; sin claves)
