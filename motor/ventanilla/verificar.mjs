@@ -140,7 +140,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-29a";
+export const VERSION = "ventanilla-2026-12-31a";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
 const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
@@ -2972,7 +2972,7 @@ function sinOtrasEnElTramo(x) {
   const caps = hoja.capturas, cP = caps[hoja.tramo.primera], cU = caps[hoja.tramo.ultima];
   const A = `la captura del ${cuando(cP)}`, B = `la del ${cuando(cU)}`;
   const nc = (porque, detalle = "") => ({ estado: "no_comprobable", detalle,
-    texto: `No se puede comprobar con el paquete que entre ${A} y ${B} no hubo otra captura ni otra planilla guardada que las que la hoja dice: ${porque}. ${SIN_PRUEBA}` });
+    texto: `No se puede comprobar con el paquete que entre ${A} y ${B} no hubo otra captura de la planilla del INDEC ni otra planilla guardada que las que la hoja cuenta o nombra: ${porque}. ${SIN_PRUEBA}` });
   const mal = (texto, detalle = "") => ({ estado: "falla", texto, detalle });
   const lu = lugarDe(tramos, cU.registro);
   if (!lu) return nc("no trae el anclaje de la última captura");
@@ -3005,7 +3005,7 @@ function sinOtrasEnElTramo(x) {
   // que el registro no dice), pero se informa: verificarVersiones lo dice.
   const vistos = { limpios: 0, deColumna: 0 };
   for (const clave of nombrados.keys()) {
-    if (!pedidos.has(clave)) return mal("La hoja nombra, en algo que no se puede usar, un registro de descarga que los anclajes NO listan en ese tramo.", nombreDe(clave));
+    if (!pedidos.has(clave)) return mal(`La hoja nombra, en algo que no se puede usar, un registro de descarga que los anclajes NO listan entre los que pudieron bajarse entre ${A} y ${B}.`, nombreDe(clave));
   }
   for (const [clave, o] of pedidos) {
     if (propios.has(clave)) continue;
@@ -3048,12 +3048,12 @@ function sinOtrasEnElTramo(x) {
     return mal(`Entre ${A} y ${B} los registros muestran ${tantas(cuenta.fallidas)}, y la hoja dice ${tantas(hoja.tramo.descargas_fallidas)}.`);
   }
   if (dudosos.length || raras.length) {
-    return nc("los anclajes listan otro archivo del INDEC que pudo bajarse en ese tramo, y con el paquete no se puede decir qué es", unosNombres([...dudosos, ...raras]));
+    return nc("los anclajes listan otro archivo del INDEC que pudo bajarse entre esas dos capturas, y con el paquete no se puede decir qué es", unosNombres([...dudosos, ...raras]));
   }
   if (faltan.length) {
     const n = new Set(faltan).size;
-    return nc(n === 1 ? "los anclajes listan otro registro de descarga del INDEC que pudo bajarse en ese tramo, y el paquete no lo trae"
-      : `los anclajes listan otros ${n} registros de descarga del INDEC que pudieron bajarse en ese tramo, y el paquete no los trae`, unosNombres(faltan));
+    return nc(n === 1 ? "los anclajes listan otro registro de descarga del INDEC que pudo bajarse entre esas dos capturas, y el paquete no lo trae"
+      : `los anclajes listan otros ${n} registros de descarga del INDEC que pudieron bajarse entre esas dos capturas, y el paquete no los trae`, unosNombres(faltan));
   }
   if (!r.cerrado) {
     return nc("no trae anclajes que lleguen hasta 6 horas después de la última captura, y sin ellos no se puede descartar una corrida que todavía no hubiera terminado", detalleTramo(lista));
@@ -3061,10 +3061,10 @@ function sinOtrasEnElTramo(x) {
   // 23.90-A: un anclaje prueba lo que habia guardado el dia en que se armo.
   const nota = lista[0].armadoMs > hP ? ` El primer anclaje tiene fecha del ${fechaLarga(lista[0].armado)} (fecha UTC): ${QUE_MUESTRA}` : "";
   const otrosN = cuenta.fallidas + cuenta.parciales + cuenta.fuera + cuenta.nombrados;
-  const medio = !otrosN ? "no hay ningún otro registro de descarga del INDEC que pueda caer en el tramo"
-    : `${otrosN === 1 ? "1 registro" : `${otrosN} registros`} de descarga del INDEC que podían caer en el tramo, abiertos: ${cuenta.fallidas} con la descarga fallida, ${cuenta.parciales} de corridas que no pidieron esta planilla, ${cuenta.fuera} de descargas anteriores o posteriores al tramo y ${cuenta.nombrados} de lo que la hoja dice que no se puede usar`;
+  const medio = !otrosN ? "no hay ningún otro registro de descarga del INDEC que pueda caer entre la primera y la última captura"
+    : `${otrosN === 1 ? "1 registro de descarga del INDEC que podía caer entre la primera y la última captura, abierto" : `${otrosN} registros de descarga del INDEC que podían caer entre la primera y la última captura, abiertos`}: ${cuenta.fallidas} con la descarga fallida, ${cuenta.parciales} de descargas que no pidieron la planilla del INDEC, ${cuenta.fuera} de descargas anteriores o posteriores y ${cuenta.nombrados} de lo que la hoja dice que no se puede usar`;
   return { estado: "ok", dias: diasDe(lista), vistos, nombrados: cuenta.nombrados, detalle: `${detalleTramo(lista)} · ${medio}. ${SIN_LISTAR}`,
-    texto: `Entre ${A} y ${B}, los anclajes (las listas diarias de lo guardado) no muestran ninguna captura de esta planilla ni planilla guardada de esta serie fuera de las que la hoja cuenta o nombra.${nota}` };
+    texto: `Entre ${A} y ${B}, los anclajes (las listas diarias de lo guardado) no muestran otra captura de la planilla del INDEC ni otra planilla guardada que las que la hoja cuenta o nombra.${nota}` };
 }
 
 // La hoja de versiones capturadas: cada captura que nombra, contra su planilla;
@@ -3108,7 +3108,10 @@ async function verificarVersiones(paquete, rehecha, opciones, controles) {
 
   const tramos = await tramosDeAnclajes(paquete, finDe), memo = new Map();
   const hP = rehecha.ms[hoja.tramo.primera], hU = rehecha.ms[hoja.tramo.ultima];
-  const T = "capturas del tramo";
+  // 23.125 (31-dic-2026). El rotulo es tambien el titulo del grupo en la pagina, que lo
+  // compara letra por letra para ordenarlo (index.html, "tanda"): si cambia aca, cambia alla.
+  const T = "las capturas, de la primera a la última";
+  const A = `la captura del ${cuando(caps[hoja.tramo.primera])}`, B = `la del ${cuando(caps[hoja.tramo.ultima])}`;
 
   // Lo que el paquete trae ademas de las capturas que la hoja nombra: los
   // registros de las que cuenta y los demas del tramo, y nada mas. Cada uno
@@ -3174,7 +3177,7 @@ async function verificarVersiones(paquete, rehecha, opciones, controles) {
   const g = mal.length ? { estado: "falla", texto: `De las ${n} capturas que la hoja cuenta, ${mal.length === 1 ? "1 NO tiene" : `${mal.length} NO tienen`} un registro de descarga que diga lo mismo que la hoja.`,
     detalle: mal.slice(0, 3).join(" · ") + (mal.length > 3 ? ` · y ${mal.length - 3} más` : "") }
     : segunSellos({ estado: "ok", dias: [...diasReg].sort(), detalle: `${n} registros · sellos ${[...diasReg].sort().join(", ")}`,
-      texto: `Cada una de las ${n} capturas que la hoja cuenta tiene su registro de descarga en el paquete; cada registro figura, con su huella, en un anclaje de la cadena, y dice la fecha y hora que dice la hoja, qué planilla era y si se guardó en esa captura.` });
+      texto: `Cada una de las ${n} capturas válidas que la hoja cuenta tiene su registro de descarga en el paquete. Cada registro figura, con su huella, en un anclaje (una lista diaria de lo guardado) de la cadena, y coincide con lo que la hoja lleva anotado de esa captura: la fecha y la hora, qué planilla era y si se guardó en esa captura.` });
   control(controles, T, "registros", g.estado, g.texto, g.detalle);
   if (g.estado === "falla") return;
 
@@ -3193,7 +3196,7 @@ async function verificarVersiones(paquete, rehecha, opciones, controles) {
       : k === 0 ? "Ningún registro de descarga de eso viene en el paquete"
       : `${k === 1 ? "1 registro de descarga de eso viene" : `${k} registros de descarga de eso vienen`} en el paquete: ${v.limpios} se ${v.limpios === 1 ? "lee" : "leen"} como una captura sin error, y de esos, ${v.deColumna} ${v.deColumna === 1 ? "nombra" : "nombran"} una planilla que la hoja muestra`;
     control(controles, T, "no_se_puede_usar", "no_comprobable",
-      "La hoja dice que en el tramo hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía.",
+      `La hoja dice que entre ${A} y ${B} hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía.`,
       visto);
   }
 }
