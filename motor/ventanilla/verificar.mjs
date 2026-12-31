@@ -96,8 +96,8 @@
 // Un mes sin primera version demostrada, o que no figura, no se puede
 // comprobar con el paquete, y el veredicto de esa hoja es, a lo sumo, PARCIAL.
 //
-// La "HOJA DE VERSIONES CAPTURADAS" (plantilla-versiones-2026-12-29b; 23.116-A
-// a 23.120, 23.123-B y 23.124-B, 29-dic-2026; testigo VENTANILLAVERSIONES)
+// La "HOJA DE VERSIONES CAPTURADAS" (plantilla-versiones-2026-12-31a; 23.116-A
+// a 23.120, 23.123-B, 23.124-B y 23.132; testigo VENTANILLAVERSIONES)
 // tambien es guarismo.hoja/2 y viaja en un guarismo.paquete/2
 // (motor/paquete_ediciones.py). Se rehace entera desde sus datos y se compara
 // byte por byte, como las otras. Despues:
@@ -140,7 +140,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-31a";
+export const VERSION = "ventanilla-2026-12-31b";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
 const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
@@ -846,13 +846,13 @@ function dondeDifieren(a, b, ruta = "") {
 
 // ---------------------------------------------------------------------------
 // La hoja de "primera version" (motor/hoja_primera.py: guarismo.hoja/2,
-// plantilla-primera-2026-12-23a), rehecha desde sus propios datos. Lo que se
+// plantilla-primera-2026-12-31a), rehecha desde sus propios datos. Lo que se
 // puede deducir se deduce y no se copia: horas, fechas, dias del medio, si la
 // ausencia quedo sellada antes, la ventana y el eje del grafico, y todo el texto.
 // ---------------------------------------------------------------------------
 
 const HOJA_PRIMERA = "guarismo.hoja/2";
-export const PLANTILLA_PRIMERA = "plantilla-primera-2026-12-23a";
+export const PLANTILLA_PRIMERA = "plantilla-primera-2026-12-31a";
 const VENTANA_MESES = 24; // motor/primera.py: los meses del grafico
 const MAX_DIAS_MEDIO = 3700; // entre la captura anterior y la primera: mas de diez años no es una hoja
 const MAX_CIFRAS = 40, MAX_EXPONENTE = 400; // un numero del grafico: los de una planilla traen 17 cifras
@@ -1264,7 +1264,7 @@ export function hojaEsperadaPrimera(h) {
     capturas: caps.map((c) => { // hoja_primera._texto_captura
       const [d, hora] = guardada(c, caps);
       const planilla = c.planilla.guardada_en_esta_captura ? "guardada en esta captura"
-        : d === c.fecha ? `idéntica a la guardada ese mismo día a las ${hora}` : `idéntica a la guardada el ${fechaLarga(d)}`;
+        : d === c.fecha ? `idéntica a la guardada ese mismo día a las ${hora}` : `idéntica a la guardada el ${fechaLarga(d)} a las ${hora}`;
       const sello = (x) => (x.dia_de_sello ? fechaLarga(x.dia_de_sello) : TXT_P.sin_sello);
       return { captura: cuando(c), planilla, sello_planilla: sello(c.planilla), sello_registro: sello(c.registro) };
     }),
@@ -1277,11 +1277,11 @@ export function hojaEsperadaPrimera(h) {
 
 // ---------------------------------------------------------------------------
 // La "hoja de versiones capturadas", rehecha (motor/hoja_ediciones.py:
-// plantilla-versiones-2026-12-29b; 23.116-A a 23.120, 23.123-B y 23.124-B).
+// plantilla-versiones-2026-12-31a; 23.116-A a 23.120, 23.123-B, 23.124-B y 23.132).
 // Testigo: VENTANILLAVERSIONES.
 // ---------------------------------------------------------------------------
 
-export const PLANTILLA_VERSIONES = "plantilla-versiones-2026-12-29b";
+export const PLANTILLA_VERSIONES = "plantilla-versiones-2026-12-31a";
 const TOPE_VERSIONES = 36; // meses por hoja (23.118-A)
 // Los textos fijos de motor/hoja_ediciones.py (T1 a T17d), tal cual.
 const TXT_V = {
@@ -1535,7 +1535,7 @@ export function hojaEsperadaVersiones(h) {
     let antes = null;
     encabezados = ["Mes"];
     for (const c of columnas) {
-      encabezados.push(c.tipo !== "planilla" ? cualMala(c) : `Planilla guardada el ${guardadaEl(c)}` + (antes === "mala" ? TXT_V.t17sigue : ""));
+      encabezados.push(c.tipo !== "planilla" ? mayuscula(cualMala(c)) : `Planilla guardada el ${guardadaEl(c)}` + (antes === "mala" ? TXT_V.t17sigue : ""));
       antes = c.tipo !== "planilla" ? "mala" : "planilla";
     }
     filas = periodos.map((p) => ({ mes: mesLargo(p),
@@ -1579,7 +1579,7 @@ export function hojaEsperadaVersiones(h) {
     capturas: caps.map((c) => {
       const [d, hora] = guardada(c, caps);
       const planilla = c.planilla.guardada_en_esta_captura ? "guardada en esta captura"
-        : d === c.fecha ? `idéntica a la guardada ese mismo día a las ${hora}` : `idéntica a la guardada el ${fechaLarga(d)}`;
+        : d === c.fecha ? `idéntica a la guardada ese mismo día a las ${hora}` : `idéntica a la guardada el ${fechaLarga(d)} a las ${hora}`;
       const sello = (x) => (x.dia_de_sello ? fechaLarga(x.dia_de_sello) : TXT_P.sin_sello);
       return { captura: cuando(c), planilla, sello_planilla: sello(c.planilla), sello_registro: sello(c.registro) };
     }),
