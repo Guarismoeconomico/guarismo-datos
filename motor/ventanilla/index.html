@@ -178,7 +178,7 @@
   capturado, el valor adentro, el anclaje, la cadena hasta el sello diario y el sello en Bitcoin.
   Para eso consulta el repositorio público de Guarismo y tres exploradores públicos de Bitcoin
   (Blockstream, mempool.space y BlockCypher); el sello se da por confirmado cuando coinciden dos.
-  En la hoja de primera versión y en la de versiones capturadas se revisa, además, que las listas diarias de lo guardado no muestren otra captura en el medio. El código de esta ventanilla es público:
+  En la hoja de primera versión y en la de versiones capturadas se revisa, además, que las listas diarias de lo guardado no muestren capturas ni planillas guardadas que la hoja no tenga en cuenta. El código de esta ventanilla es público:
   <a href="https://github.com/Guarismoeconomico/guarismo-datos/tree/main/motor/ventanilla" rel="noopener">motor/ventanilla</a>.</p>
   <p id="version" class="tecnico"></p>
 </footer>
@@ -259,15 +259,24 @@ function cartelVersiones(r) {
   const bien = (nombre) => r.controles.some((c) => c.nombre === nombre && c.estado === "ok");
   const hay = (nombre) => r.controles.some((c) => c.nombre === nombre);
   const con = (estado) => r.controles.some((c) => c.estado === estado);
-  if (r.veredicto === "COMPROBADA" && bien("continuidad")) {
+  // 23.125 (31-dic-2026): el cartel nombra las dos capturas con su fecha y hora. "La primera
+  // captura de la hoja" podia leerse como la primera fila de la tabla de capturas, que a veces
+  // es una anterior (la que guardo la primera planilla). Si faltara el dato (no pasa con una
+  // hoja que se pudo rehacer), los dos carteles que llevan fechas no salen: no se arma una
+  // frase sin fechas. El cartel "Hay una parte..." no las usa y sale igual.
+  const caps = r.hoja.capturas, tr = r.hoja.tramo;
+  const cP = Array.isArray(caps) && tr ? caps[tr.primera] : null, cU = Array.isArray(caps) && tr ? caps[tr.ultima] : null;
+  const dicha = (c) => (c && /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && /^\d{2}:\d{2}$/.test(c.hora_arg) ? `${fechaLarga(c.fecha)} a las ${c.hora_arg}` : null);
+  const a = dicha(cP), b = dicha(cU), sinFechas = a === null || b === null;
+  if (r.veredicto === "COMPROBADA" && bien("continuidad") && !sinFechas) {
     return ["✅", "Hoja comprobada", "Los valores, las capturas y el texto de la hoja coinciden con lo que Guarismo guardó y selló, hasta el sello en Bitcoin." +
-      " Las listas diarias selladas de lo guardado no muestran, entre la primera y la última captura de la hoja, otra captura de esta planilla ni otra planilla guardada que las que la hoja dice." +
-      (bien("primera_del_archivo") ? " Tampoco muestran ninguna captura de esta planilla anterior a la primera captura del archivo." : "") + P_FIN];
+      ` Entre la captura del ${a} y la del ${b}, las listas diarias selladas de lo guardado no muestran otra captura de la planilla del INDEC ni otra planilla guardada que las que la hoja cuenta o nombra.` +
+      (bien("primera_del_archivo") ? ` Tampoco muestran ninguna captura de la planilla del INDEC anterior a la del ${a}.` : "") + P_FIN];
   }
   if (r.veredicto === "PARCIAL") {
     const resto = con("no_consultado") ? FALTO_CONSULTA : con("pendiente") ? SELLO_PENDIENTE : "";
     const soloEso = r.controles.every((c) => c.estado !== "no_comprobable" || c.nombre === "no_se_puede_usar");
-    if (hay("no_se_puede_usar") && soloEso) return ["⚠️", "Comprobada en parte", "Lo que se pudo revisar coincide. La hoja dice que entre su primera y su última captura hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía." + resto + P_FIN];
+    if (hay("no_se_puede_usar") && soloEso && !sinFechas) return ["⚠️", "Comprobada en parte", `Lo que se pudo revisar coincide. La hoja dice que entre la captura del ${a} y la del ${b} hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía.` + resto + P_FIN];
     return ["⚠️", "Comprobada en parte", "Lo que se pudo revisar coincide. Hay una parte de lo que dice la hoja que con este paquete no se puede comprobar; abajo dice cuál y por qué." + resto];
   }
   return null;
@@ -542,7 +551,7 @@ function mostrar(r) {
   if (primera) {
     // Primero la hoja y el paquete, despues cada mes (continuidad e historia),
     // despues las capturas y los sellos. Dentro de cada tanda, el orden en que vinieron.
-    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) || g.rotulo === "capturas del tramo" ? 1 : 2);
+    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) || g.rotulo === "las capturas, de la primera a la última" ? 1 : 2);
     const orden = grupos.map((g, i) => [tanda(g), i, g]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     grupos.splice(0, grupos.length, ...orden.map((x) => x[2]));
   }
