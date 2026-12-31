@@ -51,7 +51,8 @@ FALLA RUIDOSO
     · Dos capturas en el mismo minuto se escriben igual (la hoja da la hora sin
       segundos). La diaria sale una vez por dia.
     · "Guardada el...": si la captura que guardo la planilla no esta en la hoja,
-      la fecha es la del comienzo de esa corrida (el mismo limite de hoja.py).
+      la fecha y la hora son las del comienzo de esa corrida (el mismo limite
+      de hoja.py). Desde la 23.132 (31-dic-2026) la hora se dice siempre.
 
 USO
     python motor/hoja_primera.py --entrada=primera.json --salida=hoja.json
@@ -83,7 +84,7 @@ for _f in (sys.stdout, sys.stderr):
 
 ESQUEMA = "guarismo.hoja/2"
 # Cambia con CADA cambio de texto, igual que en hoja.py.
-PLANTILLA = "plantilla-primera-2026-12-23a"
+PLANTILLA = "plantilla-primera-2026-12-31a"
 
 # Como se nombra la linea del grafico segun la serie.
 LINEA = {"indec_emae_original": "la serie original",
@@ -556,7 +557,9 @@ def _texto_captura(c, capturas):
     elif dia == c["fecha"]:
         planilla = f"idéntica a la guardada ese mismo día a las {hora}"
     else:
-        planilla = f"idéntica a la guardada el {_fecha_larga(dia)}"
+        # 23.132 (31-dic-2026): con la hora, como en el nombre de cada planilla. Puede
+        # haber dos guardadas el mismo dia.
+        planilla = f"idéntica a la guardada el {_fecha_larga(dia)} a las {hora}"
     sello = {k: _fecha_larga(c[k]["dia_de_sello"]) if c[k]["dia_de_sello"] else TXT_SIN_SELLO
              for k in ("planilla", "registro")}
     return {"captura": f"{_fecha_larga(c['fecha'])} a las {c['hora_arg']}", "planilla": planilla,
