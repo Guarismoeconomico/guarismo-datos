@@ -99,7 +99,7 @@ import re
 import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from indice import ARG, BUCKET_DEFAULT, PREFIJO_ANCLAJES, RAIZ_REPO, _leer, _utc, cliente_r2, listar  # noqa: E402
@@ -128,6 +128,53 @@ SHA = re.compile(r"[0-9a-f]{64}", re.ASCII)
 # ni otro caracter de control. El primer ensayo con el almacen real (1-ene-2027) freno aca, en un archivo de
 # la SAGyP, cuando este control no admitia espacios.
 DIRECCION = re.compile(r"https?://[^\s/\x00-\x1f\x7f-\x9f]+[^\x00-\x1f\x7f-\x9f\u2028\u2029]*")
+# "La descarga termino en" (N11, precisada por la 23.146-B, 1-ene-2027): el segundo renglon sale solo si la
+# direccion cambio de verdad. Un espacio no puede ir en una direccion (RFC 3986, seccion 2): quien la pide lo
+# escribe %20, y el registro anota esa forma como direccion final. Es la misma direccion, no otra. La
+# comparacion es estricta: solo iguala (1) un caracter que una direccion no admite con su codigo %XX,
+# (2) las letras del codigo en mayuscula o minuscula y (3) el codigo de una letra, un numero o - . _ ~ con el
+# caracter mismo (RFC 3986, 6.2.2). Cualquier otra diferencia (una barra, %2F contra /, mayusculas) cuenta
+# como otra direccion y el renglon sale. El sitio (todo lo que va antes de la primera barra) tiene que ser
+# identico letra por letra: ahi no se iguala nada. Y con una barra invertida nunca es la misma, porque no todos
+# los programas la leen igual y podria esconder un desvio a otro sitio (hallazgo de la revision del 1-ene-2027).
+_NO_RESERVADOS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_ADMITIDOS = _NO_RESERVADOS | frozenset(":/?#[]@!$&'()*+,;=")
+_HEXA = frozenset("0123456789ABCDEFabcdef")
+
+
+def direccion_canonica(d):
+    sale, i, n = [], 0, len(d)
+    while i < n:
+        c = d[i]
+        if c == "%":
+            if i + 2 < n and d[i + 1] in _HEXA and d[i + 2] in _HEXA:
+                letra = chr(int(d[i + 1:i + 3], 16))
+                sale.append(letra if letra in _NO_RESERVADOS else "%" + d[i + 1:i + 3].upper())
+                i += 3
+                continue
+            sale.append("%25")
+        elif c in _ADMITIDOS:
+            sale.append(c)
+        else:
+            sale.append("".join("%%%02X" % b for b in c.encode("utf-8", "surrogatepass")))
+        i += 1
+    return "".join(sale)
+
+
+_SITIO = re.compile(r"https?://[^/?#\\]*")
+
+
+def misma_direccion(pedida, final):
+    if pedida == final:
+        return True
+    if "\\" in pedida or "\\" in final:
+        return False
+    a, b = _SITIO.match(pedida), _SITIO.match(final)
+    if not a or not b or a.group() != b.group():
+        return False
+    return direccion_canonica(pedida[a.end():]) == direccion_canonica(final[b.end():])
+
+
 NUM = re.compile(r"[0-9]+", re.ASCII)
 MESES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 GMT = re.compile(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (" + "|".join(MESES) + r") [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT",
@@ -485,7 +532,8 @@ def novedades(leer, cadena_toda, desde, hasta, ots):
             "capturado_utc": _iso(cap),
             "tipo": TIPOS[e["tipo"]] if v["modulo"] == "mecanicad" else "archivo",
             "direccion": url,
-            "direccion_final": final if final and final != url else None,
+            "direccion_final": final if final and not misma_direccion(url, final) else None,
+            "direccion_final_misma": final if final and final != url and misma_direccion(url, final) else None,
             "copia": clave.rsplit("/", 1)[-1],
             "objeto": clave,
             "bytes": v["bytes"],
@@ -570,6 +618,7 @@ def _imprimir(r):
     print(f"   dias sin el registro de alguna de las dos tandas: "
           f"{', '.join(r['dias_sin_registro_de_una_tanda']) or 'ninguno'}")
     por_dia, cuenta = defaultdict(lambda: [0, 0]), defaultdict(int)
+    cuenta["la descarga termino en otra direccion"] += 0        # que salga el renglon aunque sea cero
     for x in r["renglones"]:
         d = _dia(_utc(x["capturado_utc"])).isoformat()
         por_dia[d][0 if x["tipo"] == "archivo" else 1] += 1
@@ -579,10 +628,8 @@ def _imprimir(r):
         cuenta["con ultima modificacion" if x["ultima_modificacion_utc"] else "sin dato de ultima modificacion"] += 1
         if x["direccion_final"]:
             cuenta["la descarga termino en otra direccion"] += 1
-            # Solo para medir (no toca la hoja): cuantas de esas son la misma direccion, escrita con %20 y
-            # parecidos. La captura pide la direccion como viene y anota la que le devuelve la descarga.
-            if unquote(x["direccion_final"]) == unquote(x["direccion"]):
-                cuenta["otra direccion: la misma, codificada"] += 1
+        if x["direccion_final_misma"]:
+            cuenta["final: la misma direccion, con codigos"] += 1
         if " " in x["direccion"]:
             cuenta["direccion pedida con espacios"] += 1
         elif re.search(r"\s", x["direccion"]):
