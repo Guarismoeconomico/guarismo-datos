@@ -32,7 +32,8 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   · "cadena sellada: N anclajes": la cadena se recalculo contra los sellos.
 #   · Paso 1: LISTA, con sus renglones. Con los valores por defecto (19 al 21
 #     de diciembre de 2026) son los 2 renglones del papel de textos.
-#   · Paso 2 (tramo largo): LISTA, y la cuenta de copias.
+#   · Paso 2 (tramo largo): LISTA, y la cuenta de copias. Si alguna
+#     direccion pedida trae espacios, lo cuenta en un renglon aparte.
 #   · Pasos 3 y 4: tienen que dar SIN_TRAMO (codigo 3); si dan otra cosa, el
 #     paso queda en rojo. Los pasos 2 a 4 corren aunque uno anterior falle.
 #   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
