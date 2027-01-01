@@ -218,6 +218,47 @@ METADATOS EN ASCII — 15-sep-2026
     con stub). Las 43 URLs de hoy son ASCII, asi que esto no cambia nada hoy.
     Es el mismo arreglo que la mecanica D, puesto antes de que haga falta.
 
+SEIS ENTRADAS DEL BCRA RETIRADAS — 1-ene-2027 (N6, consulta 23.144 -> A)
+    Testigo: SEISRETIRADAS.
+    Salieron del catalogo rem_informe, rem_tablas, itcrm_serie, itcnm_serie,
+    itcrm_metodologia e itcnm_metodologia. El catalogo pasa de 64 a 58.
+
+    POR QUE, con lo que se leyo en el log de la diaria del 31-dic-2026
+    (corrida 53046924073, renglon final "62/64 OK · 0 nuevos · 2 huecos"):
+      rem_informe, rem_tablas
+          HUECO esa noche, con 404 en los dos candidatos: fueron los 2
+          huecos del renglon final. {mes3} arma el nombre de antes del
+          renombre del 24-sep-2026 (ver (15) en boveda_mecanicad.py). El
+          informe y las tablas de la edicion 2026-11 los bajo esa noche la
+          mecanica D por el link de la pagina (fuente bcra_rem).
+      itcrm_metodologia, itcnm_metodologia
+          mismo tamaño (271.518 y 206.716 bytes) y mismos 12 primeros
+          caracteres del sha que las que bajo esa noche la mecanica D por el
+          link de la pagina (fuente bcra_itcrm).
+      itcrm_serie, itcnm_serie
+          decian "sin cambios", pero el archivo de esa URL no era el que
+          enlaza la pagina: 3.670.465 y 3.994.163 bytes aca contra 3.691.695
+          y 4.009.643 por el link. (17) en boveda_mecanicad.py cuenta que
+          esas URLs quedaron con el archivo viejo. "Sin cambios" no era
+          "todo bien".
+
+    LO QUE SE DEJA DE HACER: vigilar esas cuatro URLs viejas del tipo de
+    cambio. (17) decia que las itcrm_* e itcnm_* quedaban para eso. El dia
+    que el BCRA las saque o las cambie, ya no queda anotado.
+
+    LO GUARDADO NO SE TOCA. Las copias que haya de estas seis y los
+    manifiestos que las nombran quedan en la boveda, sellados. En
+    _estado/indec_hashes.json quedan las claves que tuviera de estas seis
+    (el modulo reescribe el estado entero y no borra claves): este modulo
+    ya no las lee y no molestan.
+
+    QUEDAN ACA las cinco rem_* de URL fija, como vigilancia de las URLs
+    viejas (ver (15) en boveda_mecanicad.py). No son el camino por el que
+    entra el REM: ese es el link de la pagina.
+
+    El patron (f), {mes3}, queda sin ninguna entrada que lo use. El
+    resolvedor _meses_dato() no se saco.
+
 VARIABLES DE ENTORNO
     R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY   (obligatorias)
     R2_BUCKET                                             (opcional, default guarismo-crudo)
@@ -677,40 +718,26 @@ ARCHIVOS = {
                 "de URL fija: este es el cuadro completo.",
     },
 
-    # --- REM del BCRA: el producto de vintages de pronostico -------------
+    # --- REM del BCRA: las cinco de URL FIJA --------------------------------
     #
-    # SIETE archivos, y NO son la misma cosa. Dos llevan el periodo en el
-    # nombre y el BCRA los archiva; los otros CINCO viven en una URL FIJA que
-    # se sobrescribe todos los meses. Esos cinco son IRRECUPERABLES: el hash
-    # es la unica prueba de que cambiaron, igual que el cronograma de
-    # licitaciones de Finanzas.
+    # Cinco entradas con la URL del REM de antes del renombre del 24-sep-2026
+    # (ver (15) en boveda_mecanicad.py). Quedan como vigilancia de esas URLs
+    # viejas; el REM entra por el link de la pagina (fuente bcra_rem).
+    # En la diaria del 31-dic-2026 las cinco dijeron "sin cambios". Tres
+    # tenian el mismo tamaño y el mismo comienzo de sha que la copia de la
+    # mecanica D (participantes, metodologia_ranking, consideraciones) y dos
+    # no: rem_historico 1.613.254 bytes aca contra 1.680.935 por el link, y
+    # rem_ranking 3.362.176 contra 354.763. No esta verificado que el BCRA
+    # siga reescribiendo estas URLs.
     #
-    # 🔴 TRAMPA DE NOMBRES, Y ES LA INVERSA DE LA DEL INDEC
-    #   El informe de AGOSTO se publico el 4 de SEPTIEMBRE y se llama
-    #   "ago-2026". El nombre lleva el mes del DATO, no el de publicacion.
-    #   El INDEC hace exactamente lo contrario. Por eso estas entradas usan
-    #   {mes3} y no {mes}: son dos resolvedores distintos a proposito.
+    # Eran SIETE. Los otros dos, rem_informe y rem_tablas (los que llevan el
+    # mes del dato en el nombre, patron (f)), se retiraron el 1-ene-2027: ver
+    # "SEIS ENTRADAS DEL BCRA RETIRADAS" en el encabezado.
     #
     # CRONOGRAMA verificado sobre cuatro ediciones: abr-2026 -> 07/05,
     # jul-2026 -> 06/08, ago-2026 -> 04/09. Regla: entre el dia 4 y el 8 del
     # mes siguiente. La propia pagina declara que el relevamiento se hace
     # "los ultimos 3 dias habiles de cada mes".
-    "rem_informe": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "informes/relevamiento-expectativas-mercado-{mes3}.pdf",
-        "ext": "pdf",
-        "desc": "REM del BCRA, informe mensual. Patron (f): el nombre lleva el MES "
-                "DEL DATO, no el de publicacion — inverso al INDEC. Una foto de "
-                "expectativas no se revisa: el valor esta en conservar CADA edicion.",
-    },
-    "rem_tablas": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "informes/tablas-relevamiento-expectativas-mercado-{mes3}.xlsx",
-        "ext": "xlsx",
-        "desc": "REM, tablas de resultados por variable y por participante. Patron "
-                "(f), mismo periodo que rem_informe. Es el dato estructurado detras "
-                "del PDF.",
-    },
     "rem_participantes": {
         "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
                "informes/listado-relevamiento-expectativas-mercado.pdf",
@@ -754,7 +781,19 @@ ARCHIVOS = {
                 "Metodologia hasheada del Tier 4.",
     },
 
-    # --- ITCRM / ITCNM del BCRA: el tipo de cambio multilateral ----------
+    # --- ITCRM / ITCNM del BCRA: RETIRADAS el 1-ene-2027 -------------------
+    #
+    # Aca estaban itcrm_serie, itcnm_serie, itcrm_metodologia e
+    # itcnm_metodologia, con la URL armada a mano. Las dos series y las dos
+    # metodologias vigentes las baja la mecanica D desde el link de la pagina
+    # (fuente bcra_itcrm en boveda_mecanicad.py). La pagina de metodologias
+    # anteriores la mira la fuente bcra_itcrm_metodologias_ant: la pagina
+    # todas las noches, los archivos solo con --backfill (el 31-dic-2026:
+    # "4 links · 4 sin resolver · 0 a capturar"). Ver "SEIS ENTRADAS DEL BCRA
+    # RETIRADAS" en el encabezado.
+    #
+    # LO QUE SE ANOTO DE ESTOS ARCHIVOS CUANDO ENTRARON ACA. Se conserva tal
+    # cual, sin volver a verificarlo:
     #
     # Entraron REEMPLAZANDO al REER del BIS, que publicaba lo mismo con una
     # condicion incomoda (no puede haber cargo especifico por el dato en un
@@ -776,44 +815,6 @@ ARCHIVOS = {
     #
     # EL modified_time DE LA PAGINA NO SIRVE de gatillo: dice 20-ago-2026
     # mientras los archivos cambian a diario. Manda el hash.
-    #
-    # PENDIENTE, y NO entra aca porque es otra mecanica: la pagina
-    # "Metodologias anteriores ITCRM"
-    # (bcra.gob.ar/metodologias-anteriores-itcrm/) es un LISTADO, no un
-    # archivo. Es mecanica D. El BCRA publica ahi sus propias metodologias
-    # viejas — exactamente el material del Tier 4.
-    "itcrm_serie": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "ITCRMSerie.xlsx",
-        "ext": "xlsx",
-        "desc": "Indice de Tipo de Cambio Real Multilateral, serie DIARIA completa "
-                "desde el 01/01/1997, mas los bilaterales de los 12 socios. URL FIJA "
-                "que se reescribe todos los dias. IRRECUPERABLE: la version de ayer "
-                "no queda en ningun lado.",
-    },
-    "itcnm_serie": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "ITCNMSerie.xlsx",
-        "ext": "xlsx",
-        "desc": "Indice de Tipo de Cambio Nominal Multilateral, serie DIARIA completa "
-                "mas los bilaterales. URL FIJA que se reescribe todos los dias. "
-                "IRRECUPERABLE. Es el par nominal del ITCRM: la divergencia entre los "
-                "dos es el componente de precios, y se puede medir sin transformar "
-                "nada porque los publica la misma fuente.",
-    },
-    "itcrm_metodologia": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "TCRMMetodologia.pdf",
-        "ext": "pdf",
-        "desc": "Metodologia del ITCRM. Laspeyres geometrico encadenado, base "
-                "17-dic-2015=100. Metodologia hasheada del Tier 4.",
-    },
-    "itcnm_metodologia": {
-        "url": "https://www.bcra.gob.ar/archivos/Pdfs/PublicacionesEstadisticas/"
-               "TCNMMetodologia.pdf",
-        "ext": "pdf",
-        "desc": "Metodologia del ITCNM. Metodologia hasheada del Tier 4.",
-    },
 
     # --- Tier 4: el calendario del INDEC COMO DATO ------------------------
     #
