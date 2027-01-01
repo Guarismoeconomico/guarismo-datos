@@ -12,9 +12,7 @@ QUE HACE (23.135-B a 23.141, 31-dic-2026; 23.146-B y 23.148-A, 1-ene-2027)
 
 LOS TEXTOS SON PLANTILLAS APROBADAS (claude/GUARISMO-textos-hoja-de-novedades.md,
     23.141). Aca no se redacta nada: si para un caso no hay texto aprobado, no
-    sale ninguna hoja y se dice cual es (codigo 3). Hoy son tres:
-    · ninguna copia en el tramo: el texto N6 existe, pero no esta aprobado que
-      otros textos lo acompanan;
+    sale ninguna hoja y se dice cual es (codigo 3). Hoy son dos:
     · un tramo de un solo dia al que le falta el registro de una tanda (N9 esta
       escrito para dos fechas);
     · una celda del archivo novedades.csv que no empieza con una letra o un
@@ -23,9 +21,20 @@ LOS TEXTOS SON PLANTILLAS APROBADAS (claude/GUARISMO-textos-hoja-de-novedades.md
     Tampoco lleva "numero de registro": las hojas hermanas dicen "Sin numero de
     registro" y ese texto no esta entre los aprobados de esta hoja.
 
+NINGUNA COPIA EN EL TRAMO (23.149-A, 1-ene-2027): hoja corta, solo con textos
+    ya aprobados. Lleva titulo, presentacion, pregunta, definicion, lo que no
+    incluye, N6 con la regla del dia, N9 si corresponde, la nota de lo que la
+    hoja no dice y "cualquiera puede comprobar". No lleva columnas, notas de
+    columnas, nota de horas, origen, sellos ni alcance: esos textos estan
+    escritos para una hoja que lista copias.
+
+EL ALCANCE DE UN SOLO DIA es la oracion aprobada en la 23.150-A.
+
 MAS DE 150 RENGLONES (23.139-A)
     La hoja lleva todo menos los renglones, que van en "novedades.csv", al lado
-    de la hoja. La hoja anota el sha256 y el tamano de ese archivo.
+    de la hoja. La hoja anota el sha256 y el tamano de ese archivo. En esa
+    forma el alcance empieza "Esta hoja, con su archivo «novedades.csv»,
+    lista las copias..." (23.151-A): arriba dice que la hoja no las lista.
     FORMATO DEL ARCHIVO (23.148-A), fijo y sin opciones: UTF-8 con marca de
     orden (BOM), separador punto y coma, fin de linea CRLF, todos los campos
     entre comillas dobles y una comilla dentro de un campo escrita dos veces
@@ -93,7 +102,7 @@ for _f in (sys.stdout, sys.stderr):
 
 ESQUEMA = "guarismo.hoja/2"
 # Cambia con CADA cambio de texto, igual que en las hojas hermanas.
-PLANTILLA = "plantilla-novedades-2027-01-01a"
+PLANTILLA = "plantilla-novedades-2027-01-01b"
 ARCHIVO = "novedades.csv"
 
 # --- Textos que se reutilizan tal cual de las hojas aprobadas ---------------
@@ -133,6 +142,10 @@ N5_UNA = ("1 copia de un archivo o de una página, que tiene sellada, sin contar
           "párrafo anterior. Es la que lista esta hoja.")
 N5_DIA = ("Cada copia cuenta en el día de la fecha y la hora que lleva su nombre, pasadas a hora de "
           "Argentina (el nombre las lleva en UTC).")
+N6 = ("Desde el {a} hasta el {b}, los dos días incluidos, no hay ninguna copia de un archivo ni de "
+      "una página guardada y sellada por Guarismo, sin contar lo que nombra el párrafo anterior.")
+N6_UN_DIA = ("Del {a} no hay ninguna copia de un archivo ni de una página guardada y sellada por "
+             "Guarismo, sin contar lo que nombra el párrafo anterior.")
 N7 = ("Son más de 150 y esta hoja no las lista: van en el archivo «novedades.csv» de su paquete, una "
       "por renglón, con los mismos datos que describe esta hoja.")
 N8 = ("Si un archivo o una página no figura en un día, esta hoja no dice por qué: puede ser, entre "
@@ -180,6 +193,10 @@ N15_UN_DIA = ("Esta hoja lista las copias de archivos y de páginas que guardó 
               "que nombra y tiene selladas, con la dirección a la que pidió cada archivo o cada "
               "página, y cuándo. No dice qué contienen, no afirma que su contenido sea correcto, ni "
               "dice qué cambió en ellos ni por qué.")
+
+# 23.151-A: con mas de 150 renglones el alcance empieza de otro modo; el resto, igual.
+N15_EMPIEZA = "Esta hoja lista las copias"
+N15_EMPIEZA_CON_ARCHIVO = "Esta hoja, con su archivo «novedades.csv», lista las copias"
 
 # --- Formas -------------------------------------------------------------------
 FECHA = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
@@ -444,25 +461,31 @@ def armar_hoja(r):
     if (anclajes == 1) != (primero == cierre["anclaje"]):
         raise Mal("el primer anclaje y el del cierre no cierran con la cuenta de anclajes")
 
-    # Los casos sin texto aprobado
+    # El caso sin texto aprobado que se ve desde aca (el otro es una celda del archivo)
     un_dia = desde == hasta
-    if n == 0:
-        raise SinTexto("ninguna copia en el tramo: el texto N6 existe, pero no esta aprobado que "
-                       "textos lo acompanan")
     if sin and un_dia:
         raise SinTexto("un tramo de un solo dia al que le falta el registro de una tanda: N9 esta "
                        "escrito para dos fechas")
 
     a, b = _larga(desde), _larga(hasta)
-    forma = "archivo" if n > TOPE else "lista"
-    sostiene = [N5_UN_DIA.format(a=a) if un_dia else N5_TRAMO.format(a=a, b=b)]
-    if n == 1:
-        sostiene.append(N5_UNA)
+    forma = "ninguna" if n == 0 else "archivo" if n > TOPE else "lista"
+    if forma == "ninguna":
+        sostiene = [N6_UN_DIA.format(a=a) if un_dia else N6.format(a=a, b=b)]
     else:
-        cuantas = _con_coma(str(n))
-        sostiene += [N5_VARIAS.format(n=cuantas), N7 if forma == "archivo" else N5_SON.format(n=cuantas)]
+        sostiene = [N5_UN_DIA.format(a=a) if un_dia else N5_TRAMO.format(a=a, b=b)]
+        if n == 1:
+            sostiene.append(N5_UNA)
+        else:
+            cuantas = _con_coma(str(n))
+            sostiene += [N5_VARIAS.format(n=cuantas), N7 if forma == "archivo" else N5_SON.format(n=cuantas)]
     sostiene.append(N5_DIA)
+    alcance = N15_UN_DIA if un_dia else N15
+    if forma == "archivo":
+        if not alcance.startswith(N15_EMPIEZA):
+            raise Mal("el alcance no empieza como se espera")
+        alcance = N15_EMPIEZA_CON_ARCHIVO + alcance[len(N15_EMPIEZA):]
     crudo = archivo_csv(filas) if forma == "archivo" else None
+    con_copias = forma != "ninguna"           # 23.149-A: sin copias, solo los textos que no hablan de renglones
     texto = {
         "titulo": N1,
         "presentacion": TXT_PRESENTA,
@@ -471,15 +494,15 @@ def armar_hoja(r):
         "no_incluye": N4,
         "sostiene": " ".join(sostiene),
         "dias_sin_registro": N9.format(a=a, b=b, dias=_dias_texto(sin)) if sin else None,
-        "columnas": N10,
-        "filas": [] if forma == "archivo" else filas,
+        "columnas": N10 if con_copias else [],
+        "filas": filas if forma == "lista" else [],
         "no_dice": N8,
-        "notas_columnas": [N12A, N12B, N12C, N12D],
-        "horas": TXT_HORAS,
-        "origen": N13,
-        "sellos": [N14, TXT_SELLO],
+        "notas_columnas": [N12A, N12B, N12C, N12D] if con_copias else [],
+        "horas": TXT_HORAS if con_copias else None,
+        "origen": N13 if con_copias else None,
+        "sellos": [N14, TXT_SELLO] if con_copias else [],
         "comprobar": TXT_COMPROBAR,
-        "alcance": N15_UN_DIA if un_dia else N15,
+        "alcance": alcance if con_copias else None,
     }
     hoja = {
         "esquema": ESQUEMA, "plantilla": PLANTILLA, "tipo": "novedades", "registro": None,
@@ -487,7 +510,7 @@ def armar_hoja(r):
         "pedido": {"desde": desde.isoformat(), "hasta": hasta.isoformat()},
         "cierre": cierre, "primer_anclaje": primero, "anclajes_hasta_el_cierre": anclajes,
         "copias": n, "tope": TOPE,
-        "renglones": [] if forma == "archivo" else datos,
+        "renglones": datos if forma == "lista" else [],
         "archivo": None if crudo is None else {"nombre": ARCHIVO, "sha256": hashlib.sha256(crudo).hexdigest(),
                                                "bytes": len(crudo), "renglones": n},
         "dias_sin_registro": [d.isoformat() for d in sin],
