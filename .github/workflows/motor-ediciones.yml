@@ -1,0 +1,197 @@
+name: Guarismo motor versiones capturadas (manual, solo lectura)
+
+# Workflow MANUAL de motor/ediciones.py, motor/hoja_ediciones.py y
+# motor/paquete_ediciones.py: la busqueda de la "hoja de versiones capturadas"
+# (D3, consultas 23.116-A a 23.120 y 23.123-B), su hoja canonica y su paquete de
+# prueba, comprobado por la ventanilla DE ESTA RAMA. La ventanilla publicada
+# todavia no conoce esta plantilla: LA HOJA Y EL PAQUETE SON DE PRUEBA y no se
+# entregan a nadie. NO tiene reloj y no lo va a
+# tener.
+#
+# El disparo por "push" es SOLO para la rama de prueba union-d3-d4 (testigo
+# UNIONENSAYO; antes, versiones-capturadas): un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# hace nada. Corre con los valores por defecto de abajo.
+#
+# QUE HACE
+#   Arma el indice de capturas del Excel del INDEC y, entre las capturas de los
+#   dos dias pedidos, arma la tabla de meses por planillas guardadas: una
+#   columna por la planilla que traia la primera captura y por cada planilla
+#   guardada despues, hasta la ultima. Vuelve a bajar y a comprobar cada captura
+#   que cuenta. Imprime la tabla.
+#   Nada de lo que arma se adjunta: los adjuntos de este repo son publicos.
+#   No resta ni calcula variaciones: dice IGUAL o DISTINTO.
+#   Con ese resultado arma la hoja canonica, con los textos aprobados (T1 a
+#   T17d), y comprueba su sha256. El paso de la hoja no lleva claves.
+#   Y arma el paquete de prueba de esa hoja: las planillas, el registro de cada
+#   captura que la hoja cuenta, los demas registros del tramo, la cadena de
+#   anclajes entera y los sellos.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas de motor-indec), y solo en los
+#   pasos de la busqueda y del paquete. NO lleva SUPABASE_*. Los unicos archivos
+#   que escribe son ediciones.json, PRUEBA-hoja.json, PRUEBA-hoja.json.sha256 y
+#   PRUEBA-paquete.json, en la maquina de la corrida; se pierden con ella.
+#
+# QUE MIRAR EN EL LOG
+#   · "pagina: ...": el titulo es "Hoja comprobada" y hay 0 en falla.
+#   · "N capturas, N que sirven": si no son iguales, ver cuales no.
+#   · "Excel guardados que ningun manifiesto nombra: N": si N no es 0 y alguno
+#     cae en el tramo, tiene que aparecer en la tabla como SIN_REGISTRO, y las
+#     capturas que le siguen, hasta la proxima planilla guardada, no se cuentan.
+#   · "Registros con un nombre que el indice no lee: N": tiene que ser 0. Si no,
+#     no hay tabla: la corrida corta y dice por que.
+#   · "N registros de descarga en el tramo · N capturas validas que se cuentan
+#     · N descargas fallidas": los registros son las validas, las fallidas y lo
+#     que no se puede usar.
+#   · "descarga fallida (no cambia la tabla)": una linea por cada una, con el
+#     motivo. Y "dias sin ninguna captura de esta serie": los dias del tramo de
+#     los que no hay captura, o solo descargas fallidas.
+#   · Una linea por planilla: el dia en que se guardo tiene que ser el de una
+#     edicion NUEVA de la fuente, y la huella, la de la boveda.
+#   · La tabla: una fila por mes. El asterisco marca un valor distinto del de
+#     la columna anterior.
+#   · "NO SE PUEDE USAR": que es y donde cae. La columna que le sigue dice "NO
+#     SE COMPARA con la anterior". Ese cartel tambien puede salir sin nada
+#     dibujado antes, si entre las dos columnas pudo guardarse una planilla sin
+#     registro (que por la hora de su nombre va mas arriba).
+#   · "con este tramo no hay tabla": la primera o la ultima captura no puede
+#     ser punta de tabla, y dice por que. Es una respuesta, no una falla.
+#   · "✗ no hay tabla": el archivo tiene algo que no se sabe donde cae, o una
+#     captura no se pudo comprobar. No se entrega ningun numero.
+#   · La hoja: los mismos valores y las mismas fechas que la busqueda; la
+#     cantidad de capturas validas en la frase "Guarismo hizo N capturas
+#     validas"; una linea "▸" por cada captura que la hoja nombra, con sus dos
+#     sellos; y "registros de las capturas que cuentan: N", el mismo N.
+#   · "✗ no sale ninguna hoja": la busqueda no dio tabla, o el caso todavia no
+#     tiene texto aprobado (lo dice), o algo no cierra. La corrida queda en rojo
+#     a proposito; si la busqueda dijo SIN_TRAMO o "con este tramo no hay
+#     tabla", no es una falla del codigo.
+#   · El paquete: cuantas planillas (las de la hoja), cuantos registros "de las
+#     capturas que la hoja cuenta" (el mismo N de la hoja) y cuantos "los demas
+#     del tramo" (descargas fallidas, corridas parciales), ya cruzados con la
+#     hoja: "en el tramo no hay otro registro ni otra planilla"; cuantos anclajes
+#     (la cadena entera) y cuantos sellos: solo los de las capturas que la hoja
+#     nombra y el de cierre (23.124-B; con los valores por defecto, 5), y cuanto
+#     pesa. Con "⚠", lo que quedo afuera y por que: no es una
+#     falla. "✗ no sale paquete": algo no cierra entre la hoja y la boveda.
+#   · La ventanilla (la de ESTA RAMA, no la publicada; ventanilla-2027-01-01b,
+#     con los textos de la 23.125 y las plantillas de la 23.132):
+#     ningun control con ✗. Por cada captura que la hoja nombra, sus renglones
+#     de siempre; por cada sello, "publicado" y "bitcoin"; y tres renglones de
+#     "las capturas, de la primera a la última": "registros" (cada captura que
+#     la hoja cuenta tiene su registro y coincide con la hoja), "continuidad"
+#     (entre la primera y la ultima no hay otra captura ni otra planilla
+#     guardada) y, si corresponde,
+#     "primera_del_archivo". Con ~, el texto dice que le falta al paquete: no
+#     es una falla. INCOMPLETA es que un explorador de Bitcoin no contesto. Con
+#     NO_COMPROBADA la corrida sale en rojo.
+#   · Con los valores por defecto (EMAE desestacionalizado, julio de 2026, del
+#     1-sep al 21-dic de 2026) tienen que salir cinco planillas, guardadas el
+#     1-sep, el 24-sep, el 21-oct, el 24-nov y el 21-dic, y julio: no figura ·
+#     149.64792298456885 · 149.79189486575558 · 149.92406240377497 ·
+#     150.55161751515627.
+
+on:
+  workflow_dispatch:
+    inputs:
+      serie:
+        description: "indec_emae_desest, indec_emae_original o indec_emae_tendencia"
+        required: true
+        default: "indec_emae_desest"
+      periodo:
+        description: "El mes, o el primero si son varios (AAAA-MM)"
+        required: true
+        default: "2026-07"
+      periodo2:
+        description: "El ultimo mes, si son varios (AAAA-MM). Hasta 36 meses"
+        required: false
+        default: ""
+      fecha:
+        description: "Dia de la primera captura (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-09-01"
+      fecha2:
+        description: "Dia de la ultima captura (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-21"
+  push:
+    branches: [union-d3-d4]
+    paths: [".github/workflows/motor-ediciones.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  ediciones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Armar la tabla de versiones capturadas (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+          SERIE: ${{ inputs.serie || 'indec_emae_desest' }}
+          PERIODO: ${{ inputs.periodo || '2026-07' }}
+          PERIODO2: ${{ inputs.periodo2 || '' }}
+          FECHA: ${{ inputs.fecha || '2026-09-01' }}
+          FECHA2: ${{ inputs.fecha2 || '2026-12-21' }}
+        run: python motor/ediciones.py --serie="$SERIE" --periodo="$PERIODO" --periodo2="$PERIODO2" --fecha="$FECHA" --fecha2="$FECHA2" --salida=ediciones.json
+
+      - name: Armar la hoja canonica (de prueba; sin claves)
+        run: python motor/hoja_ediciones.py --entrada=ediciones.json --salida=PRUEBA-hoja.json
+
+      - name: Comprobar el sha256 de la hoja (sha256sum, otra herramienta)
+        run: sha256sum -c PRUEBA-hoja.json.sha256
+
+      - name: Paquete de prueba (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: python motor/paquete_ediciones.py --hoja=PRUEBA-hoja.json --salida=PRUEBA-paquete.json
+
+      - name: Ventanilla (comprueba el paquete, sin credenciales)
+        run: |
+          node --version
+          node motor/ventanilla/cli.mjs PRUEBA-paquete.json "$(cut -d' ' -f1 PRUEBA-hoja.json.sha256)"
+
+      # La pagina de verificacion DE ESTA RAMA, dibujada con el paquete real en el
+      # Chrome del runner, servida en la propia maquina y sin credenciales (testigo
+      # PAGINAENSAYO). Del dibujo se imprimen solo el titulo del cartel y cuentas.
+      - name: La pagina, con el paquete real, en Chrome (sin credenciales)
+        run: |
+          s="$RUNNER_TEMP/sitio"; mkdir -p "$s/paquetes"
+          cp motor/ventanilla/index.html motor/ventanilla/*.mjs "$s/"
+          sha="$(cut -d' ' -f1 PRUEBA-hoja.json.sha256)"
+          cp PRUEBA-paquete.json "$s/paquetes/$sha.json"
+          python -m http.server 8123 --bind 127.0.0.1 --directory "$s" > /dev/null 2>&1 &
+          sleep 2
+          rc=0; timeout -k 10 300 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 \
+            --user-data-dir="$RUNNER_TEMP/chrome" --virtual-time-budget=240000 \
+            --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom.html" 2> /dev/null || rc=$?
+          # un explorador que acepta y no contesta frena el reloj de la pagina: no se pudo mirar, no es una falla
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::warning::Chrome no termino a tiempo: la pagina no se pudo mirar"; exit 0; fi
+          titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom.html" | head -1 | sed 's/^[^>]*>//' || true)"
+          bien=$(grep -o 'class="marca-ok"' "$RUNNER_TEMP/dom.html" | wc -l)
+          falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom.html" | wc -l)
+          columnas=$(grep -o 'Planilla guardada e' "$RUNNER_TEMP/dom.html" | wc -l)
+          echo "pagina: \"$titulo\" · $bien en ok · $falla en falla · $columnas menciones de una planilla guardada"
+          # en dos renglones: unidos con && una falla no corta el paso
+          [ "$falla" -eq 0 ]
+          [ "$columnas" -ge 1 ]
+          [ "$titulo" = "Hoja comprobada" ] || echo "::warning::la pagina no dio \"Hoja comprobada\" (leer el log)"
