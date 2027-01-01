@@ -49,8 +49,8 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   · Paso 5 (1 al 15 de diciembre): una hoja con renglones de las dos
 #     carpetas, con paginas y con "Sin dato".
 #   · Paso 6 (19 y 20 de diciembre, sin copias): la busqueda da LISTA con 0 y
-#     la hoja tiene que decir NO HAY HOJA (codigo 3): el caso "ninguna copia"
-#     todavia no tiene aprobado que textos lo acompanan.
+#     la hoja sale con "forma: ninguna" (23.149-A): la hoja corta, que dice
+#     que no hay ninguna copia y no lleva columnas, sellos ni alcance.
 #   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
 
 on:
@@ -169,7 +169,7 @@ jobs:
           (cd "$RUNNER_TEMP/h5" && sha256sum -c hoja.json.sha256)
           [ ! -e "$RUNNER_TEMP/h5/novedades.csv" ]
 
-      - name: 6. Ensayo de la hoja, un tramo sin copias (19 y 20-dic; tiene que dar NO HAY HOJA)
+      - name: 6. Ensayo de la hoja, un tramo sin copias (19 y 20-dic; la hoja corta, 23.149-A)
         if: ${{ !cancelled() }}
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -181,6 +181,10 @@ jobs:
           python motor/novedades.py --desde=2026-12-19 --hasta=2026-12-20 --salida="$RUNNER_TEMP/n6.json"
           grep -q '"n":0,' "$RUNNER_TEMP/n6.json"      # la busqueda tiene que dar LISTA con 0 copias
           mkdir -p "$RUNNER_TEMP/h6"
-          rc=0; python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n6.json" --salida="$RUNNER_TEMP/h6/hoja.json" || rc=$?
-          echo "codigo de salida de la hoja: $rc (se espera 3, sin ninguna hoja escrita)"
-          [ "$rc" -eq 3 ] && [ -z "$(ls -A "$RUNNER_TEMP/h6")" ]
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n6.json" --salida="$RUNNER_TEMP/h6/hoja.json"
+          (cd "$RUNNER_TEMP/h6" && sha256sum -c hoja.json.sha256)
+          grep -q '"forma":"ninguna"' "$RUNNER_TEMP/h6/hoja.json"
+          grep -q '"copias":0,' "$RUNNER_TEMP/h6/hoja.json"
+          grep -q '"alcance":null' "$RUNNER_TEMP/h6/hoja.json"
+          [ ! -e "$RUNNER_TEMP/h6/novedades.csv" ]
+          echo "la hoja del tramo sin copias salio con forma ninguna y sin archivo"
