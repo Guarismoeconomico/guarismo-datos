@@ -99,7 +99,7 @@ import re
 import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from indice import ARG, BUCKET_DEFAULT, PREFIJO_ANCLAJES, RAIZ_REPO, _leer, _utc, cliente_r2, listar  # noqa: E402
@@ -123,6 +123,11 @@ RE_COPIA = re.compile(r"boveda/(indec|mecanicad)/\d{4}/\d{2}/([^/]+)_(\d{8}T\d{6
 RE_REGISTRO = re.compile(r"boveda/(indec|mecanicad)/manifiestos/\d{4}/\d{2}/manifiesto_(\d{8}T\d{6}Z)_([^_/.]+)\.json",
                          re.ASCII)
 SHA = re.compile(r"[0-9a-f]{64}", re.ASCII)
+# Una direccion va a la hoja "tal cual figura en el registro" (N11): puede traer espacios, si asi la escribio
+# la fuente en su pagina (la captura anota el enlace como viene). Lo que no puede traer es un salto de linea
+# ni otro caracter de control. El primer ensayo con el almacen real (1-ene-2027) freno aca, en un archivo de
+# la SAGyP, cuando este control no admitia espacios.
+DIRECCION = re.compile(r"https?://[^\s/\x00-\x1f\x7f-\x9f]+[^\x00-\x1f\x7f-\x9f\u2028\u2029]*")
 NUM = re.compile(r"[0-9]+", re.ASCII)
 MESES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 GMT = re.compile(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (" + "|".join(MESES) + r") [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT",
@@ -465,10 +470,13 @@ def novedades(leer, cadena_toda, desde, hasta, ots):
             otro_dia.append(clave)
             continue
         url = e.get("url")
-        if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s/]+\S*", url):
+        if not isinstance(url, str) or not re.match(r"https?://[^\s/]", url):
             raise SinHoja("SIN_HOJA", "un renglon del tramo no tiene una direccion pedida", [clave])
+        if not DIRECCION.fullmatch(url):
+            raise SinHoja("SIN_HOJA", "un renglon del tramo tiene una direccion pedida con un salto de linea u otro "
+                                      "caracter de control", [clave])
         final = e.get("url_final")
-        if final is not None and not (isinstance(final, str) and re.fullmatch(r"https?://[^\s/]+\S*", final)):
+        if final is not None and not (isinstance(final, str) and DIRECCION.fullmatch(final)):
             raise SinHoja("SIN_HOJA", "un renglon del tramo tiene una direccion final que no se lee", [clave])
         reg = reg_tramo[tanda]
         s_copia, s_reg = cadena[v["anclaje"]]["sello"], cadena[reg["anclaje"]]["sello"]
@@ -571,6 +579,14 @@ def _imprimir(r):
         cuenta["con ultima modificacion" if x["ultima_modificacion_utc"] else "sin dato de ultima modificacion"] += 1
         if x["direccion_final"]:
             cuenta["la descarga termino en otra direccion"] += 1
+            # Solo para medir (no toca la hoja): cuantas de esas son la misma direccion, escrita con %20 y
+            # parecidos. La captura pide la direccion como viene y anota la que le devuelve la descarga.
+            if unquote(x["direccion_final"]) == unquote(x["direccion"]):
+                cuenta["otra direccion: la misma, codificada"] += 1
+        if " " in x["direccion"]:
+            cuenta["direccion pedida con espacios"] += 1
+        elif re.search(r"\s", x["direccion"]):
+            cuenta["direccion pedida con otro blanco"] += 1
     for k in sorted(cuenta):
         print(f"   {k:<40} {cuenta[k]:>5}")
     print(f"   dias con copias: {len(por_dia)}")
