@@ -34,6 +34,9 @@ name: Guarismo motor novedades (manual, solo lectura)
 #     de diciembre de 2026) son los 2 renglones del papel de textos.
 #   · Paso 2 (tramo largo): LISTA, y la cuenta de copias. Si alguna
 #     direccion pedida trae espacios, lo cuenta en un renglon aparte.
+#     "La descarga termino en otra direccion" cuenta solo las que
+#     cambiaron de verdad (23.146-B); las que son la misma direccion
+#     escrita con codigos (%20) van en otra cuenta.
 #   · Pasos 3 y 4: tienen que dar SIN_TRAMO (codigo 3); si dan otra cosa, el
 #     paso queda en rojo. Los pasos 2 a 4 corren aunque uno anterior falle.
 #   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
