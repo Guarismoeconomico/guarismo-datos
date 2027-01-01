@@ -108,7 +108,10 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2026-12-28a";
+export const VERSION = "ventanilla-2027-01-01a";
+// La hoja de "novedades entre dos fechas" (D4) va en su archivo aparte (23.152-A):
+// aca solo esta el enganche, en verificarPaquete. Testigo: ENGANCHENOVEDADES.
+import { verificarNovedades, ESQUEMA_NOVEDADES } from "./novedades.mjs";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
 const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
@@ -1831,7 +1834,7 @@ async function verificarCaptura(cap, prueba, hoja, opciones, controles) {
 
 // Los pasos 5 y 6: lo unico que se consulta afuera. primero y ultimo: la hora
 // del archivo mas viejo y la del mas nuevo de los que se apoyan en este sello.
-async function verificarSello(R, { textoSello, ots, archivoSello, primero, ultimo, indec = false }, opciones, controles) {
+async function verificarSello(R, { textoSello, ots, archivoSello, primero, ultimo, indec = false, genesis = true }, opciones, controles) {
   const { fetchFn, exploradores, powMinimo } = opciones;
   // 5. el sello publicado: lo que dice que el sello es DE GUARISMO
   avisar(opciones, "Consultando el sello publicado en el repositorio público de Guarismo…");
@@ -1913,7 +1916,8 @@ async function verificarSello(R, { textoSello, ots, archivoSello, primero, ultim
       // 23.20-A (M6): las capturas de la genesis (1-sep a 14-oct-2026) se
       // sellaron todas juntas despues. Bitcoin prueba el dia del bloque; el dia
       // de la captura lo respalda la hora de subida a R2 (control "hora").
-      if (oks[0].ms - primero.ms > DIAS_GENESIS_MS) {
+      // genesis: false lo pide solo la hoja de novedades (novedades.mjs): ahi esta nota no corresponde.
+      if (genesis && oks[0].ms - primero.ms > DIAS_GENESIS_MS) {
         control(controles, R, "genesis", "info",
           indec ? `Bitcoin prueba que lo que incluye este sello ya existía el ${fechaLarga(oks[0].hora_utc)} (fecha UTC). Las fechas de la hoja anteriores a ese día las registró el servicio de almacenamiento al recibir los archivos; no las prueba Bitcoin.`
             : `Bitcoin prueba que el archivo ya existía el ${fechaLarga(oks[0].hora_utc)} (fecha UTC). La fecha de la captura, anterior, la registró el servicio de almacenamiento al recibir el archivo; esa fecha no la prueba Bitcoin.`,
@@ -2640,6 +2644,13 @@ export async function verificarPaquete(paquete, opciones = {}) {
         : "La hoja NO coincide con su huella.",
       `sha256 ${shaHoja}` + (esperado && esperado !== shaHoja ? ` · el QR dice ${esperado}` : ""));
     const leida = JSON.parse(paquete.hoja);
+    // ENGANCHENOVEDADES: si la hoja es de novedades, la comprueba su archivo, con las piezas de este.
+    if (leida && typeof leida === "object" && leida.esquema === ESQUEMA_NOVEDADES && leida.tipo === "novedades") {
+      hoja = await verificarNovedades(paquete, leida, okHoja, Boolean(esperado), op, controles, {
+        control, verificarSello, encadenar, canonPython, conComa, fechaLarga, sha256Hex, base64ABytes, msDeAnclaje, dondeDifieren,
+      });
+      throw Object.assign(new Error("novedades"), { yaContado: true });
+    }
     const primera = Boolean(leida) && leida.esquema === HOJA_PRIMERA;
     let esperada;
     try {
