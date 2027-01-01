@@ -1,13 +1,17 @@
 name: Guarismo motor novedades (manual, solo lectura)
 
-# Workflow MANUAL de motor/novedades.py: la BUSQUEDA de "novedades entre dos
-# fechas" (D4, consultas 23.135-B a 23.141). NO tiene reloj y no lo va a tener.
+# Workflow MANUAL de "novedades entre dos fechas" (D4, consultas 23.135-B a
+# 23.141, 23.146-B y 23.148-A): la BUSQUEDA (motor/novedades.py) y la HOJA
+# (motor/hoja_novedades.py). NO tiene reloj y no lo va a tener.
 #
 # QUE HACE
-#   Arma, con la cadena de anclajes y los registros de descarga, la lista de
-#   copias de archivos y de paginas que Guarismo guardo y tiene selladas entre
-#   dos dias. No abre ninguna copia y no arma ninguna hoja: esta es solo la
-#   primera pieza (despues vienen la hoja, el paquete y la ventanilla).
+#   La busqueda arma, con la cadena de anclajes y los registros de descarga, la
+#   lista de copias de archivos y de paginas que Guarismo guardo y tiene
+#   selladas entre dos dias. No abre ninguna copia. La hoja toma esa lista y
+#   arma la hoja canonica con los textos aprobados; con mas de 150 renglones
+#   los escribe en novedades.csv. Son las dos primeras piezas: faltan el
+#   paquete y la ventanilla, y hasta entonces LA HOJA NO SE ENTREGA A NADIE
+#   (queda en la carpeta temporal de la corrida y no se sube como adjunto).
 #
 # El disparo por "push" es SOLO para la rama de prueba novedades: un workflow
 # nuevo no se puede correr a mano hasta que esta en main. En main no corre
@@ -38,7 +42,15 @@ name: Guarismo motor novedades (manual, solo lectura)
 #     cambiaron de verdad (23.146-B); las que son la misma direccion
 #     escrita con codigos (%20) van en otra cuenta.
 #   · Pasos 3 y 4: tienen que dar SIN_TRAMO (codigo 3); si dan otra cosa, el
-#     paso queda en rojo. Los pasos 2 a 4 corren aunque uno anterior falle.
+#     paso queda en rojo. Los pasos 2 a 6 corren aunque uno anterior falle.
+#   · La hoja, en los pasos 1, 2 y 5: "forma: lista" o "forma: archivo", los
+#     renglones de muestra con sus textos, y el sha256 de la hoja. En el paso
+#     2 (290 copias) tiene que salir novedades.csv con 290 renglones.
+#   · Paso 5 (1 al 15 de diciembre): una hoja con renglones de las dos
+#     carpetas, con paginas y con "Sin dato".
+#   · Paso 6 (19 y 20 de diciembre, sin copias): la busqueda da LISTA con 0 y
+#     la hoja tiene que decir NO HAY HOJA (codigo 3): el caso "ninguna copia"
+#     todavia no tiene aprobado que textos lo acompanan.
 #   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
 
 on:
@@ -90,7 +102,10 @@ jobs:
         run: |
           h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
           if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
-          python motor/novedades.py --desde="$DESDE" --hasta="$HASTA"
+          python motor/novedades.py --desde="$DESDE" --hasta="$HASTA" --salida="$RUNNER_TEMP/n1.json"
+          mkdir -p "$RUNNER_TEMP/h1"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n1.json" --salida="$RUNNER_TEMP/h1/hoja.json"
+          (cd "$RUNNER_TEMP/h1" && sha256sum -c hoja.json.sha256)
 
       - name: 2. Ensayo, un tramo largo (14-oct al 30-dic de 2026; solo lectura)
         if: ${{ !cancelled() }}
@@ -101,7 +116,16 @@ jobs:
         run: |
           h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
           if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
-          python motor/novedades.py --desde=2026-10-14 --hasta=2026-12-30
+          python motor/novedades.py --desde=2026-10-14 --hasta=2026-12-30 --salida="$RUNNER_TEMP/n2.json"
+          mkdir -p "$RUNNER_TEMP/h2"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n2.json" --salida="$RUNNER_TEMP/h2/hoja.json"
+          (cd "$RUNNER_TEMP/h2" && sha256sum -c hoja.json.sha256)
+          n=$(( $(grep -c $'\r$' "$RUNNER_TEMP/h2/novedades.csv") - 1 ))
+          echo "renglones de novedades.csv, sin el encabezado: $n (se esperan 290)"
+          [ "$n" -eq 290 ]
+          # la huella del archivo tiene que ser la que anota la hoja
+          grep -q "\"sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/novedades.csv" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/hoja.json"
+          echo "la huella de novedades.csv es la que anota la hoja"
 
       - name: 3. Ensayo, un tramo que empieza antes del 14-oct (tiene que dar SIN_TRAMO)
         if: ${{ !cancelled() }}
@@ -129,3 +153,34 @@ jobs:
           rc=0; python motor/novedades.py --desde=2026-12-01 --hasta="$hoy" --salida="$RUNNER_TEMP/n4.json" || rc=$?
           echo "codigo de salida: $rc (se espera 3, con SIN_TRAMO)"
           [ "$rc" -eq 3 ] && grep -q '"resultado":"SIN_TRAMO"' "$RUNNER_TEMP/n4.json"
+
+      - name: 5. Ensayo de la hoja, un tramo mediano (1 al 15-dic de 2026; solo lectura)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-12-01 --hasta=2026-12-15 --salida="$RUNNER_TEMP/n5.json"
+          mkdir -p "$RUNNER_TEMP/h5"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n5.json" --salida="$RUNNER_TEMP/h5/hoja.json"
+          (cd "$RUNNER_TEMP/h5" && sha256sum -c hoja.json.sha256)
+          [ ! -e "$RUNNER_TEMP/h5/novedades.csv" ]
+
+      - name: 6. Ensayo de la hoja, un tramo sin copias (19 y 20-dic; tiene que dar NO HAY HOJA)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-12-19 --hasta=2026-12-20 --salida="$RUNNER_TEMP/n6.json"
+          grep -q '"n":0,' "$RUNNER_TEMP/n6.json"      # la busqueda tiene que dar LISTA con 0 copias
+          mkdir -p "$RUNNER_TEMP/h6"
+          rc=0; python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n6.json" --salida="$RUNNER_TEMP/h6/hoja.json" || rc=$?
+          echo "codigo de salida de la hoja: $rc (se espera 3, sin ninguna hoja escrita)"
+          [ "$rc" -eq 3 ] && [ -z "$(ls -A "$RUNNER_TEMP/h6")" ]
