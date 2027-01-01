@@ -17,11 +17,13 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   y los registros de descarga de los renglones. La ventanilla (paso 7) toma
 #   cada paquete SOLO, sin credenciales del almacen, rehace la hoja entera y
 #   la compara byte a byte, y consulta afuera como un navegador: el sello
-#   publicado en este repo y tres exploradores de Bitcoin. Falta la pagina, y
-#   hasta entonces LA HOJA Y EL PAQUETE NO SE ENTREGAN A NADIE (quedan en la
-#   carpeta temporal de la corrida y no se suben como adjunto).
+#   publicado en este repo y tres exploradores de Bitcoin. El paso 9
+#   dibuja cada hoja en la pagina de esta rama, con Chrome. La pagina publicada
+#   todavia no conoce esta plantilla: LA HOJA Y EL PAQUETE NO SE ENTREGAN A
+#   NADIE (quedan en la carpeta temporal y no se suben como adjunto).
 #
-# El disparo por "push" es SOLO para la rama de prueba novedades: un workflow
+# El disparo por "push" es SOLO para la rama de prueba union-d3-d4 (testigo
+# UNIONENSAYO; antes, novedades): un workflow
 # nuevo no se puede correr a mano hasta que esta en main. En main no corre
 # solo.
 #
@@ -41,6 +43,8 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   Entre las 19:15 y las 19:40 (hora argentina): la diaria esta escribiendo.
 #
 # QUE MIRAR EN EL LOG
+#   · "pagina del paso N": "Hoja comprobada", 0 en falla, y tantos en ok como
+#     dio la ventanilla.
 #   · "cadena sellada: N anclajes": la cadena se recalculo contra los sellos.
 #   · Paso 1: LISTA, con sus renglones. Con los valores por defecto (19 al 21
 #     de diciembre de 2026) son los 2 renglones del papel de textos.
@@ -92,7 +96,7 @@ on:
         required: true
         default: "2026-12-21"
   push:
-    branches: [novedades]
+    branches: [union-d3-d4]
     paths: [".github/workflows/motor-novedades.yml"]
 
 permissions:
@@ -274,3 +278,40 @@ jobs:
           [ "$rc" -eq 1 ] && grep -q 'VEREDICTO: NO_COMPROBADA' "$RUNNER_TEMP/v8.txt"
           [ "$(grep -c '^   ✗' "$RUNNER_TEMP/v8.txt" || true)" -eq 1 ]
           grep -q '^   ✗ \[hoja\] La hoja NO coincide con su huella' "$RUNNER_TEMP/v8.txt"
+
+      # La pagina de verificacion DE ESTA RAMA, dibujada con el paquete real en el
+      # Chrome del runner, servida en la propia maquina y sin credenciales (testigo
+      # PAGINAENSAYO). Del dibujo se imprimen solo el titulo del cartel y cuentas.
+      - name: 9. La pagina, con los paquetes reales, en Chrome (sin credenciales)
+        if: ${{ !cancelled() }}
+        run: |
+          s="$RUNNER_TEMP/sitio"; mkdir -p "$s/paquetes"
+          cp motor/ventanilla/index.html motor/ventanilla/*.mjs "$s/"
+          python -m http.server 8123 --bind 127.0.0.1 --directory "$s" > /dev/null 2>&1 &
+          sleep 2; mal=0
+          for k in 1 6 5 2; do
+            sha="$(cut -d' ' -f1 "$RUNNER_TEMP/h$k/hoja.json.sha256")"
+            cp "$RUNNER_TEMP/h$k/paquete.json" "$s/paquetes/$sha.json"
+            rc=0; timeout -k 10 120 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 \
+              --user-data-dir="$RUNNER_TEMP/chrome$k" --virtual-time-budget=240000 \
+              --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" 2> /dev/null || rc=$?
+            # un explorador que acepta y no contesta frena el reloj de la pagina: no se pudo mirar, no es una falla
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::warning::pagina del paso $k: Chrome no termino a tiempo, no se pudo mirar"; continue; fi
+            titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom$k.html" | head -1 | sed 's/^[^>]*>//' || true)"
+            bien=$(grep -o 'class="marca-ok"' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            fichas=$(grep -oE 'Copia [0-9.]+ de [0-9.]+' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            boton=$(grep -o 'Guardar «novedades.csv»' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            ok=$(grep -c '^   ✓' "$RUNNER_TEMP/v$k.txt" || true)
+            echo "pagina del paso $k: \"$titulo\" · $bien en ok (la ventanilla dio $ok) · $falla en falla · $fichas fichas · $boton boton"
+            [ "$falla" -eq 0 ] || mal=1
+            [ "$bien" -ge 1 ] || mal=1    # la hoja sin copias no tiene fichas: sin esto, una pagina rota daria verde
+            case $k in 1) q=2; b=0;; 6) q=0; b=0;; 5) q=64; b=0;; 2) q=0; b=1;; esac
+            # con otro tramo pedido a mano, las fichas del paso 1 son otras
+            if [ "$k" -ne 1 ] || [ "${{ github.event_name }}" = "push" ]; then [ "$fichas" -eq "$q" ] || mal=1; fi
+            [ "$boton" -eq "$b" ] || mal=1
+            # un explorador que corta no es una falla de la pagina: se avisa y se lee
+            if [ "$titulo" != "Hoja comprobada" ] || [ "$bien" -ne "$ok" ]; then
+              echo "::warning::pagina del paso $k: no dio lo mismo que la ventanilla (leer el log)"; fi
+          done
+          [ "$mal" -eq 0 ]
