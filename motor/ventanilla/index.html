@@ -57,10 +57,62 @@
   table.datos td.sin { color: var(--gris); }
   table.datos tr.sigue td { border-top: 0; padding-top: 0; }
   table.datos .rot { display: none; }
-  .sin-valor { margin: 8px 0; }
-  .sin-valor .mes { display: block; font-weight: 600; }
+  /* La tabla de versiones puede traer muchas columnas de numeros largos: el mes no se parte
+     y, si no entra, la tabla se corre de costado adentro de su marco (no la pagina). */
+  .ancha { overflow-x: auto; }
+  /* PAGINAVERSIONES: cuando la tabla no entra, una sombra en el borde avisa que sigue
+     (se va sola al llegar a la punta) y el marco se puede enfocar y correr con el teclado. */
+  .ancha.corre {
+    background:
+      linear-gradient(to right, var(--papel) 30%, rgba(255,255,255,0)) left center / 36px 100% no-repeat local,
+      linear-gradient(to left, var(--papel) 30%, rgba(255,255,255,0)) right center / 36px 100% no-repeat local,
+      linear-gradient(to right, rgba(29,36,32,.22), rgba(29,36,32,0)) left center / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgba(29,36,32,.22), rgba(29,36,32,0)) right center / 12px 100% no-repeat scroll;
+  }
+  .ancha.corre:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+  table.datos.muchas tbody th, table.datos.muchas td { white-space: nowrap; padding-right: 14px; }
+  table.datos.muchas thead th { min-width: 9em; }
   h3.parte { font-size: .95rem; margin: 18px 0 4px; color: var(--tinta); }
   .aviso-dibujo { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--ambar); background: var(--ambar-claro); font-size: .92rem; }
+  /* IMAGENPRIMERA: la tapa y el grafico de la hoja de primera version. Colores fijos de la
+     23.85-A (digital en pantalla, impresa al imprimir); el color nunca va solo: la planilla
+     es linea y la primera version es punto. 23.133-A: un numero por mes, todos iguales. */
+  .imagen { --fondo: #0C1417; --planilla: #25C7B0; --primera: #E3B85C; --grilla: #22343A; --rotulo: #7F9490;
+            --texto: #E9F2F0; --borde: #22343A;
+            background: var(--fondo); color: var(--texto); border-radius: 6px; padding: 16px 14px 14px; margin: 14px 0; }
+  .imagen .tapa { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+  .imagen .ficha { border: 1px solid var(--borde); border-radius: 4px; padding: 12px 12px 10px; min-width: 0; container-type: inline-size; }
+  .imagen .ficha .mes { margin: 0; font-size: .8rem; font-weight: 400; letter-spacing: .08em; text-transform: uppercase; color: var(--rotulo); }
+  .imagen .ficha dl { margin: 0; font-size: .82rem; }
+  .imagen .ficha dt { color: var(--rotulo); margin: 0; }
+  .imagen .ficha dd { margin: 0 0 4px; overflow-wrap: anywhere; }
+  .imagen .ficha dd.valor { margin: 2px 0 8px; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 1.05rem; }
+  .imagen .ficha dd.valor::before { content: ""; display: inline-block; width: .55em; height: .55em; border-radius: 50%;
+            background: var(--primera); margin-right: .45em; vertical-align: .08em; }
+  /* El numero entra siempre entero y todos van del mismo tamanio: sale del mas largo de la tapa (--largo). */
+  @supports (width: 1cqi) {
+    .imagen .ficha dd.valor { white-space: nowrap; font-size: min(1.6rem, calc(100cqi / (var(--largo, 18) * .66 + 1.3))); }
+    .imagen .tapa.una .ficha dd.valor { font-size: min(2.6rem, calc(100cqi / (var(--largo, 18) * .66 + 1.3))); }
+  }
+  .imagen .ficha .nota-f { margin: 6px 0 0; font-size: .84rem; }
+  .imagen .nota-i { margin: 6px 0 0; font-size: .86rem; }
+  .imagen h3.parte { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--rotulo); margin: 18px 0 6px; }
+  .imagen .lienzo svg { display: block; width: 100%; height: auto; }
+  .imagen .lienzo text { font-family: inherit; fill: var(--rotulo); font-variant-numeric: tabular-nums; }
+  .imagen .paso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: .86rem; }
+  .imagen .paso button { font: inherit; color: var(--texto); background: transparent; border: 1px solid var(--rotulo);
+            border-radius: 4px; padding: 5px 10px; min-height: 36px; cursor: pointer; }
+  .imagen .paso button[aria-pressed="true"] { border-color: var(--planilla); background: var(--planilla); color: var(--fondo); font-weight: 600; }
+  .imagen .paso button[aria-disabled="true"] { opacity: .45; cursor: default; }
+  .imagen .paso button:focus-visible { outline: 2px solid var(--primera); outline-offset: 2px; }
+  .imagen .paso .cual { flex: 1 1 14em; }
+  .imagen .aviso-dibujo { color: var(--tinta); }
+  @media print {
+    .imagen { --fondo: #FAF1DA; --planilla: #0E7A6E; --primera: #8A5A00; --grilla: #E2D3AE; --rotulo: #55554F;
+              --texto: #1B1B1B; --borde: #E2D3AE; border: 1px solid var(--borde);
+              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .imagen .paso { display: none; }                      /* el papel no se mueve */
+  }
   /* En el celular cada fila se apila, con el nombre de la columna arriba de cada dato:
      nada queda cortado ni hay que arrastrar de costado. El encabezado sigue estando
      para los lectores de pantalla (por eso los role de mas abajo). */
@@ -71,6 +123,7 @@
     table.datos tr.sigue { border-top: 0; padding-top: 0; }
     table.datos th, table.datos td { border-top: 0; padding: 2px 0; }
     table.datos td.valor { white-space: normal; }
+    table.datos.muchas tbody th, table.datos.muchas td { white-space: normal; padding-right: 0; }
     table.datos .rot { display: block; font-size: .78rem; color: var(--gris); font-weight: 400; }
   }
   ul.controles { list-style: none; padding: 0; margin: 0; }
@@ -163,7 +216,7 @@
   capturado, el valor adentro, el anclaje, la cadena hasta el sello diario y el sello en Bitcoin.
   Para eso consulta el repositorio público de Guarismo y tres exploradores públicos de Bitcoin
   (Blockstream, mempool.space y BlockCypher); el sello se da por confirmado cuando coinciden dos.
-  En la hoja de primera versión se revisa, además, que las listas diarias de lo guardado no muestren otra captura en el medio. El código de esta ventanilla es público:
+  En la hoja de primera versión y en la de versiones capturadas se revisa, además, que las listas diarias de lo guardado no muestren capturas ni planillas guardadas que la hoja no tenga en cuenta. El código de esta ventanilla es público:
   <a href="https://github.com/Guarismoeconomico/guarismo-datos/tree/main/motor/ventanilla" rel="noopener">motor/ventanilla</a>.</p>
   <p id="version" class="tecnico"></p>
 </footer>
@@ -237,7 +290,37 @@ function cartelPrimera(r) {
   }
   return null;
 }
-const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !esNovedades(r);
+// Tres hojas comparten el esquema guarismo.hoja/2: la de versiones capturadas y la de novedades se reconocen por su tipo.
+const ES_VERSIONES = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2" && r.hoja.tipo === "versiones_capturadas");
+const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r) && !esNovedades(r);
+// La hoja de versiones capturadas (testigo: PAGINAVERSIONES). Igual que la de primera version:
+// la bajada dice lo que de verdad se comprobo.
+function cartelVersiones(r) {
+  const bien = (nombre) => r.controles.some((c) => c.nombre === nombre && c.estado === "ok");
+  const hay = (nombre) => r.controles.some((c) => c.nombre === nombre);
+  const con = (estado) => r.controles.some((c) => c.estado === estado);
+  // 23.125 (31-dic-2026): el cartel nombra las dos capturas con su fecha y hora. "La primera
+  // captura de la hoja" podia leerse como la primera fila de la tabla de capturas, que a veces
+  // es una anterior (la que guardo la primera planilla). Si faltara el dato (no pasa con una
+  // hoja que se pudo rehacer), los dos carteles que llevan fechas no salen: no se arma una
+  // frase sin fechas. El cartel "Hay una parte..." no las usa y sale igual.
+  const caps = r.hoja.capturas, tr = r.hoja.tramo;
+  const cP = Array.isArray(caps) && tr ? caps[tr.primera] : null, cU = Array.isArray(caps) && tr ? caps[tr.ultima] : null;
+  const dicha = (c) => (c && /^\d{4}-\d{2}-\d{2}$/.test(c.fecha) && /^\d{2}:\d{2}$/.test(c.hora_arg) ? `${fechaLarga(c.fecha)} a las ${c.hora_arg}` : null);
+  const a = dicha(cP), b = dicha(cU), sinFechas = a === null || b === null;
+  if (r.veredicto === "COMPROBADA" && bien("continuidad") && !sinFechas) {
+    return ["✅", "Hoja comprobada", "Los valores, las capturas y el texto de la hoja coinciden con lo que Guarismo guardó y selló, hasta el sello en Bitcoin." +
+      ` Entre la captura del ${a} y la del ${b}, las listas diarias selladas de lo guardado no muestran otra captura de la planilla del INDEC ni otra planilla guardada que las que la hoja cuenta o nombra.` +
+      (bien("primera_del_archivo") ? ` Tampoco muestran ninguna captura de la planilla del INDEC anterior a la del ${a}.` : "") + P_FIN];
+  }
+  if (r.veredicto === "PARCIAL") {
+    const resto = con("no_consultado") ? FALTO_CONSULTA : con("pendiente") ? SELLO_PENDIENTE : "";
+    const soloEso = r.controles.every((c) => c.estado !== "no_comprobable" || c.nombre === "no_se_puede_usar");
+    if (hay("no_se_puede_usar") && soloEso && !sinFechas) return ["⚠️", "Comprobada en parte", `Lo que se pudo revisar coincide. La hoja dice que entre la captura del ${a} y la del ${b} hay algo guardado que no se puede usar, y que las versiones que muestra pueden no ser todas. Con el paquete no se puede comprobar por qué no se puede usar ni qué versión traía.` + resto + P_FIN];
+    return ["⚠️", "Comprobada en parte", "Lo que se pudo revisar coincide. Hay una parte de lo que dice la hoja que con este paquete no se puede comprobar; abajo dice cuál y por qué." + resto];
+  }
+  return null;
+}
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
   "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 function fechaLarga(iso) {
@@ -318,10 +401,197 @@ function subtitulo(texto, id) {
 const lista = (x) => (Array.isArray(x) ? x.filter((y) => typeof y === "string" && y) : []);
 const dicho = (x) => (typeof x === "string" && x ? x : null);
 
+// IMAGENPRIMERA (31-dic-2026): la tapa y el grafico de la hoja de primera version.
+// Todo lo que se lee sale de la hoja, que la ventanilla ya rehizo y comparo: los textos,
+// de hoja.texto; los numeros que se dibujan y el eje, de hoja.grafico y hoja.meses. El
+// eje NO se recalcula aca (23.84-C: viaja calculado, con su frase). Number() se usa solo
+// para ubicar cada cosa en la pantalla. No se une un punto con otro ni se calcula nada
+// entre ellos (23.80-A), y todas las lineas van con el mismo trazo: nadie elige cual pesa mas.
+// Propio de esta pagina: los rotulos cortos de mes y anio del eje de abajo y los botones
+// para ver planilla por planilla (23.79-A; al imprimir no van).
+const MES_CORTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const SVG_NS = "http://www.w3.org/2000/svg";
+const trazo = (tag, attrs, texto) => {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const k of Object.keys(attrs)) e.setAttribute(k, attrs[k]);
+  if (texto != null) e.textContent = texto;
+  return e;
+};
+const pieza = (tag, clase, texto) => {
+  const e = document.createElement(tag);
+  if (clase) e.className = clase;
+  if (texto != null) e.textContent = texto;
+  return e;
+};
+// La misma regla de rotulo() de motor/eje.py: coma decimal y punto de miles desde cinco cifras. Solo texto.
+function rotuloEje(t) {
+  let signo = "";
+  if (t.startsWith("-")) { signo = "-"; t = t.slice(1); }
+  let [entero, dec] = t.split(".");
+  const grupos = [];
+  while (entero.length > 3 && (grupos.length || entero.length > 4)) { grupos.unshift(entero.slice(-3)); entero = entero.slice(0, -3); }
+  return signo + [entero, ...grupos].join(".") + (dec ? "," + dec : "");
+}
+const numeroDeMes = (p) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;   // "2026-07-01"
+
+// `paso`: null dibuja todas las planillas; k, hasta la planilla k (la k, mas gruesa).
+function trazarPrimera(caja, hoja, t, paso) {
+  const G = hoja.grafico, g = lista(t.grafico);
+  const W = Math.max(300, Math.round(caja.clientWidth)), angosto = W < 520;
+  const L = G.eje.lineas, rotulos = L.map(rotuloEje);
+  // El margen de la izquierda sale del rotulo mas largo de la grilla: ninguno queda cortado.
+  const alto = angosto ? 300 : 360, m = { i: Math.max(angosto ? 44 : 54, 16 + 7.2 * Math.max(...rotulos.map((x) => x.length))), d: 18, a: 22, b: 40 };
+  const x0 = numeroDeMes(G.desde), x1 = numeroDeMes(G.hasta), n = x1 - x0;
+  const y0 = Number(G.eje.desde), y1 = Number(G.eje.hasta);
+  if (!(n >= 0) || !(y1 > y0) || !Array.isArray(G.lineas) || !G.lineas.length || L.length < 2) throw new Error("grafico");
+  // Cada cosa tiene que caer adentro del dibujo: si no, no se dibuja nada (va el aviso).
+  const adentro = (v, lo, hi) => { if (!(v >= lo - 1 && v <= hi + 1)) throw new Error("fuera del dibujo"); return v; };
+  const X = (p) => adentro(m.i + (n ? (numeroDeMes(p) - x0) / n : .5) * (W - m.i - m.d), m.i, W - m.d);
+  const Y = (v) => adentro(alto - m.b - (Number(v) - y0) / (y1 - y0) * (alto - m.a - m.b), m.a, alto - m.b);
+  const fs = 12, fm = angosto ? 12 : 11;
+  // El nombre del dibujo es el subtitulo; su descripcion, las frases de la hoja que van debajo (no se repiten).
+  const svg = trazo("svg", { viewBox: `0 0 ${W} ${alto}`, width: W, height: alto, role: "img",
+    "aria-labelledby": "hp-grafico", "aria-describedby": g.map((_, i) => "hp-g" + i).join(" ") });
+  // La grilla y sus rotulos, tal como vienen en la hoja
+  L.forEach((v, i) => {
+    svg.append(trazo("line", { x1: m.i, x2: W - m.d, y1: Y(v), y2: Y(v), stroke: "var(--grilla)", "stroke-width": 1 }));
+    svg.append(trazo("text", { x: m.i - 8, y: Y(v) + fs * .35, "text-anchor": "end", "font-size": fs }, rotulos[i]));
+  });
+  // La marca de corte: siempre que el eje no llega a cero, del lado del cero
+  if (G.eje.cortado) {
+    const abajo = !G.eje.desde.startsWith("-");
+    const yb = Y(abajo ? L[0] : L[L.length - 1]), ya = Y(abajo ? L[1] : L[L.length - 2]), ym = (yb + ya) / 2 - 7, xx = m.i + 9;
+    svg.append(trazo("path", { d: `M${xx - 6} ${ym + 5} l12 -5 M${xx - 6} ${ym + 10} l12 -5`, stroke: "var(--rotulo)",
+      "stroke-width": 1.4, fill: "none", "stroke-linecap": "round" }));
+  }
+  // El eje de abajo: una marca por mes y el anio en cada enero. Los meses se rotulan cada 1, 2,
+  // 3, 6 o 12, lo mas seguido que entre sin pisarse (34 px), contando desde el ultimo.
+  const px = n ? (W - m.i - m.d) / n : W, cada = [1, 2, 3, 6, 12].find((c) => c * px >= 34) || 12;
+  for (let k = x0; k <= x1; k++) {
+    const x = m.i + (n ? (k - x0) / n : .5) * (W - m.i - m.d), enero = k % 12 === 0;
+    svg.append(trazo("line", { x1: x, x2: x, y1: alto - m.b, y2: alto - m.b + (enero ? 7 : 4), stroke: "var(--rotulo)", "stroke-width": 1 }));
+    const primero = k === x0 && !enero && n > 0;            // el primer mes lleva su anio al lado ("nov 2024")
+    const cerca = k !== x0 && (k - x0) * px < (x0 % 12 ? 64 : 30);
+    // El anio va debajo de cada enero, salvo que quede pegado al primer mes, que ya trae el suyo.
+    if (enero && !(cerca && x0 % 12)) svg.append(trazo("text", { x, y: alto - m.b + 35, "text-anchor": "middle", "font-size": fs, "font-weight": 600 }, String(Math.floor(k / 12))));
+    if (primero) svg.append(trazo("text", { x: x - 2, y: alto - m.b + 20, "text-anchor": "start", "font-size": fm }, `${MES_CORTO[k % 12]} ${Math.floor(k / 12)}`));
+    else if ((k === x0 || (x1 - k) % cada === 0) && !cerca) svg.append(trazo("text", { x, y: alto - m.b + 20, "text-anchor": "middle", "font-size": fm }, MES_CORTO[k % 12]));
+  }
+  // Una linea por planilla
+  const visibles = G.lineas.map((_, i) => paso === null || i <= paso);
+  G.lineas.forEach((l, i) => {
+    if (!visibles[i]) return;
+    const xy = l.puntos.map(([p, v]) => X(p).toFixed(1) + " " + Y(v).toFixed(1));
+    svg.append(trazo("path", { d: "M" + xy.join(" L") + (xy.length === 1 ? " L" + xy[0] : ""), fill: "none", stroke: "var(--planilla)",
+      "stroke-linejoin": "round", "stroke-linecap": "round",
+      "stroke-width": paso !== null && i === paso ? 2.6 : 1.5, opacity: paso !== null && i < paso ? .55 : 1 }));
+  });
+  // Un punto por cada primera version, sobre la linea de su planilla
+  hoja.meses.forEach((mm, i) => {
+    if (mm.resultado !== "PRIMERA") return;
+    const li = G.lineas.findIndex((l) => l.captura === mm.figura);
+    if (li < 0) throw new Error("un mes sin su linea");
+    if (!visibles[li]) return;
+    const c = trazo("circle", { cx: X(mm.periodo), cy: Y(mm.valor), r: angosto ? 3.8 : 4.6, fill: "var(--primera)", stroke: "var(--fondo)", "stroke-width": 1.6 });
+    c.append(trazo("title", {}, `${t.filas[i].mes}: ${t.filas[i].valor}`));
+    svg.append(c);
+  });
+  caja.replaceChildren(svg);
+}
+
+let vigiaDibujo = null, antesDeImprimir = null, despuesDeImprimir = null;
+window.addEventListener("beforeprint", () => { if (antesDeImprimir) antesDeImprimir(); });
+window.addEventListener("afterprint", () => { if (despuesDeImprimir) despuesDeImprimir(); });
+// Al empezar otra busqueda no queda nada del dibujo anterior (lo llama nuevaBusqueda).
+function soltarDibujo() {
+  if (vigiaDibujo) vigiaDibujo.disconnect();
+  vigiaDibujo = antesDeImprimir = despuesDeImprimir = null;
+}
+
+// La tapa (una ficha por mes) y, debajo, el grafico. `puntosOk`: cada punto se comprobo
+// contra su planilla; si no, el dibujo no se muestra.
+function imagenPrimera(hoja, t, puntosOk) {
+  const col = lista(t.columnas), g = lista(t.grafico), unidad = lista(t.notas)[0];
+  const filas = (Array.isArray(t.filas) ? t.filas : []).filter((f) => f && typeof f === "object");
+  const caja = pieza("div", "imagen");
+  const tapa = pieza("div", "tapa" + (filas.length === 1 ? " una" : ""));
+  tapa.style.setProperty("--largo", String(Math.max(1, ...filas.map((f) => (dicho(f.valor) || "").length))));
+  for (const f of filas) {
+    const datos = [dicho(f.valor), dicho(f.no_figuraba), dicho(f.figura)];
+    const conValor = Boolean(datos[0]) && col.length === 4;
+    const a = pieza("article", "ficha");
+    const mes = pieza("h3", "mes");                       // el nombre de la columna ("Mes") queda para los lectores de pantalla
+    if (col.length === 4) mes.append(pieza("span", "solo-voz", col[0]), document.createTextNode(" "));
+    mes.append(document.createTextNode(dicho(f.mes) || "—"));
+    a.append(mes);
+    if (conValor) {
+      const dl = pieza("dl");
+      datos.forEach((x, i) => dl.append(pieza("dt", "", col[i + 1]), pieza("dd", i === 0 ? "valor" : "", x || "—")));
+      a.append(dl);
+      if (dicho(f.nota)) a.append(pieza("p", "nota-f", f.nota));
+    } else {
+      a.append(pieza("p", "nota-f", [...datos, dicho(f.nota)].filter((x) => x).join(" · ") || "—"));
+    }
+    tapa.append(a);
+  }
+  caja.append(tapa);
+  if (unidad) caja.append(pieza("p", "nota-i", unidad));
+  soltarDibujo();
+  if (!g.length) return caja;
+  caja.append(subtitulo("El gráfico", "hp-grafico"));
+  const G = hoja.grafico;
+  const sePuede = puntosOk && G && typeof G === "object" && Array.isArray(hoja.meses) && hoja.meses.length === filas.length;
+  if (!puntosOk) {
+    caja.append(parrafo("No todos los puntos del gráfico se pudieron comprobar; el detalle está abajo.", "aviso-dibujo"));
+  } else if (!sePuede) {
+    caja.append(parrafo("El dibujo no se pudo armar en esta página.", "aviso-dibujo"));
+  } else {
+    const lienzo = pieza("div", "lienzo"), botones = pieza("div", "paso"), cual = pieza("span", "cual");
+    const frase = pieza("p", "nota-i", "Los puntos del gráfico se comprobaron contra las planillas.");
+    const cuantas = Array.isArray(G.lineas) ? G.lineas.length : 0;
+    let paso = null, ancho = 0, guardado;
+    const cs = lista(t.columnas_sellos), caps = Array.isArray(t.capturas) ? t.capturas : [];
+    const todas = pieza("button", "", "Todas las planillas"), antes = pieza("button", "", "Anterior"), despues = pieza("button", "", "Siguiente");
+    const decir = () => {
+      const c = paso === null ? null : caps[G.lineas[paso].captura];
+      cual.textContent = paso === null ? "" : `Planilla ${paso + 1} de ${cuantas}` + (c && dicho(c.captura) && cs.length ? ` · ${cs[0]}: ${c.captura}` : "");
+      todas.setAttribute("aria-pressed", String(paso === null));
+      antes.setAttribute("aria-disabled", String(paso === null || paso === 0));      // aria-disabled: el foco no se pierde
+      despues.setAttribute("aria-disabled", String(paso === cuantas - 1));
+    };
+    const dibujar = () => {
+      try { trazarPrimera(lienzo, hoja, t, paso); }
+      catch { lienzo.replaceChildren(parrafo("El dibujo no se pudo armar en esta página.", "aviso-dibujo")); botones.hidden = true; frase.hidden = true; }
+    };
+    const ir = (k) => { if (k !== paso) { paso = k; dibujar(); decir(); } };
+    if (cuantas > 1) {
+      for (const b of [todas, antes, despues]) b.type = "button";
+      todas.addEventListener("click", () => ir(null));
+      antes.addEventListener("click", () => ir(paso === null ? null : Math.max(0, paso - 1)));
+      despues.addEventListener("click", () => ir(paso === null ? 0 : Math.min(cuantas - 1, paso + 1)));
+      cual.setAttribute("aria-live", "polite");
+      botones.append(todas, antes, despues, cual);
+      decir();
+    }
+    // Se dibuja cuando el lienzo tiene ancho, y de nuevo si el ancho cambia.
+    vigiaDibujo = new ResizeObserver(() => requestAnimationFrame(() => {
+      const w = Math.round(lienzo.clientWidth);
+      if (w && w !== ancho) { ancho = w; dibujar(); }
+    }));
+    vigiaDibujo.observe(lienzo);
+    // Al imprimir van todas las planillas; despues vuelve la que se estaba mirando.
+    antesDeImprimir = () => { if (paso !== null) { guardado = paso; ir(null); } };
+    despuesDeImprimir = () => { if (guardado !== undefined) { const k = guardado; guardado = undefined; ir(k); } };
+    caja.append(lienzo, botones, frase);
+  }
+  caja.append(...g.map((x, i) => { const p = pieza("p", "nota-i", x); p.id = "hp-g" + i; return p; }));
+  return caja;
+}
+
 // 23.94: la hoja de primera version. Cada palabra sale de hoja.texto, que la
 // ventanilla ya rehizo y comparo (controles "hoja" y "texto"); esta pagina no
-// redacta nada de la hoja. Lo unico propio son tres subtitulos y el aviso de
-// que falta el dibujo.
+// redacta nada de la hoja. Lo propio: tres subtitulos, los avisos del dibujo y lo
+// que dice IMAGENPRIMERA, mas arriba.
 function mostrarPrimera(r, t) {
   const partes = [];
   partes.push(parrafo([dicho(t.titulo), dicho(t.numero)].filter((x) => x).join(" · "), "titulo-hoja"));
@@ -330,49 +600,83 @@ function mostrarPrimera(r, t) {
   pregunta.id = "hp-pregunta";
   partes.push(pregunta);
   partes.push(...lista(t.definicion).map((x) => parrafo(x, "hecho")));
-  // Los meses con valor van en la tabla; los que no entregan valor, debajo, cada uno con su nota.
-  // Se respeta el orden de la hoja: los que vienen antes del primer mes con valor van arriba de la tabla.
-  const col = lista(t.columnas), filas = [], antes = [], despues = [];
+  // IMAGENPRIMERA: la tapa (una ficha por mes, en el orden de la hoja) y el grafico. El dibujo va
+  // solo si CADA captura de la hoja tiene su control "valor" en ok (ese control compara punto por
+  // punto la linea de la captura con su planilla). Si una planilla no se pudo abrir, su "valor"
+  // ni se emite: por eso se cuentan. La primera nota de la hoja (horas y unidad) va con la tapa.
+  const valores = r.controles.filter((c) => c.nombre === "valor");
+  const capturas = Array.isArray(r.hoja.capturas) ? r.hoja.capturas.length : 0;
+  const puntosOk = capturas > 0 && valores.length === capturas && valores.every((c) => c.estado === "ok");
+  partes.push(imagenPrimera(r.hoja, t, puntosOk));
+  const notas = [...lista(t.notas).slice(1), ...lista(t.sellos_tardios)];
+  if (notas.length) partes.push(subtitulo("Notas"), ...notas.map((x) => parrafo(x, "nota")));
+  const origen = lista(t.origen);
+  if (origen.length) {
+    const d = document.createElement("div");
+    d.className = "origen";
+    d.append(...origen.map((x) => parrafo(x)));
+    partes.push(d);
+  }
+  const cs = lista(t.columnas_sellos), caps = [];
+  for (const c of (Array.isArray(t.capturas) ? t.capturas : [])) {
+    if (!c || typeof c !== "object" || cs.length !== 4) continue;
+    caps.push(fila("", cabecera(dicho(c.captura) || "—"), ...[c.planilla, c.sello_planilla, c.sello_registro].map((x, i) =>
+      celda("td", "cell", dicho(x) || "—", { rotulo: cs[i + 1] }))));
+  }
+  if (caps.length || lista(t.sellos).length) {
+    partes.push(subtitulo("Las capturas y sus sellos", "hp-capturas"));
+    if (caps.length) partes.push(tabla(cs, caps, "hp-capturas"));
+    partes.push(...lista(t.sellos).map((x) => parrafo(x, "nota")));
+  }
+  for (const x of [dicho(t.alcance), dicho(t.comprobar)]) if (x) partes.push(parrafo(x, "nota"));
+  $("hoja-primera").replaceChildren(...partes);
+}
+
+// La hoja de versiones capturadas. Como en la de primera version, cada palabra sale de
+// hoja.texto, que la ventanilla ya rehizo y comparo: esta pagina no redacta nada de la hoja.
+// Lo unico propio son dos subtitulos ("Notas" y "Las capturas y sus sellos").
+function mostrarVersiones(r, t) {
+  const partes = [];
+  partes.push(parrafo([dicho(t.titulo), dicho(t.numero)].filter((x) => x).join(" · "), "titulo-hoja"));
+  if (dicho(t.presentacion)) partes.push(parrafo(t.presentacion, "nota"));
+  lista(t.pregunta).forEach((x, i) => { const p = parrafo(x, "pregunta"); if (!i) p.id = "hp-pregunta"; partes.push(p); });
+  partes.push(...lista(t.definicion).map((x) => parrafo(x, "hecho")));
+  if (dicho(t.sostiene)) partes.push(parrafo(t.sostiene, "hecho"));
+  const col = lista(t.columnas), filas = [];
   for (const f of (Array.isArray(t.filas) ? t.filas : [])) {
     if (!f || typeof f !== "object") continue;
-    const mes = dicho(f.mes) || "—", datos = [dicho(f.valor), dicho(f.no_figuraba), dicho(f.figura)];
-    if (datos.some((x) => x) && col.length === 4) {
-      filas.push(fila("", cabecera(mes, dicho(f.nota) ? 2 : 0), ...datos.map((x, i) =>
-        celda("td", "cell", x || "—", { clase: x ? (i === 0 ? "valor" : "") : "sin", rotulo: col[i + 1] }))));
-      if (dicho(f.nota)) {
-        const n = celda("td", "cell", f.nota, { clase: "nota", ancho: 3 });
-        n.setAttribute("aria-colindex", "2");
+    if (Array.isArray(f.celdas)) {            // varios meses: una fila por mes, una columna por planilla
+      if (f.celdas.length !== col.length - 1) continue;
+      filas.push(fila("", cabecera(dicho(f.mes) || "—"), ...f.celdas.map((x, i) =>
+        celda("td", "cell", dicho(x) || "—", { clase: /\d/.test(String(x)) ? "valor" : "sin", rotulo: col[i + 1] }))));
+    } else if (col.length === 3) {             // un mes: una fila por planilla
+      if (dicho(f.planilla)) {
+        filas.push(fila("", cabecera(f.planilla), celda("td", "cell", dicho(f.valor) || "—", { clase: /\d/.test(String(f.valor)) ? "valor" : "sin", rotulo: col[1] }),
+          celda("td", "cell", dicho(f.comparado) || "—", { rotulo: col[2] })));
+      } else {                                // algo que no se puede usar: ocupa la fila entera
+        const n = celda("td", "cell", dicho(f.comparado) || "—", { clase: "sin", ancho: 3 });
         n.setAttribute("aria-colspan", "3");
-        filas.push(fila("sigue", n));
+        filas.push(fila("", n));
       }
-    } else {
-      const p = document.createElement("p"), m = document.createElement("span");
-      p.className = "sin-valor";
-      m.className = "mes";
-      m.textContent = mes;
-      p.append(m, document.createTextNode(" " + ([...datos, dicho(f.nota)].filter((x) => x).join(" · ") || "—")));
-      (filas.length ? despues : antes).push(p);
     }
   }
-  partes.push(...antes);
-  if (filas.length) partes.push(tabla(col, filas, "hp-pregunta"));
-  partes.push(...despues);
-  const g = lista(t.grafico);
-  if (g.length) {
-    partes.push(subtitulo("El gráfico"));
-    // 23.94, decision 1-B: mientras no este el dibujo, se dice. "Se comprobaron" va solo
-    // si CADA captura de la hoja tiene su control "valor" en ok (ese control compara punto
-    // por punto la linea de la captura con su planilla). Si una planilla no se pudo abrir,
-    // su "valor" ni se emite: por eso se cuentan.
-    const valores = r.controles.filter((c) => c.nombre === "valor");
-    const capturas = Array.isArray(r.hoja.capturas) ? r.hoja.capturas.length : 0;
-    const puntosOk = capturas > 0 && valores.length === capturas && valores.every((c) => c.estado === "ok");
-    partes.push(parrafo("El dibujo todavía no está en esta página. " + (puntosOk
-      ? "Los puntos del gráfico se comprobaron contra las planillas."
-      : "No todos los puntos del gráfico se pudieron comprobar; el detalle está abajo."), "aviso-dibujo"));
-    partes.push(...g.map((x) => parrafo(x, "nota")));
+  if (filas.length) {
+    const tb = tabla(col, filas, "hp-pregunta"), marco = document.createElement("div");
+    marco.className = "ancha";
+    if (t.filas.some((f) => f && Array.isArray(f.celdas))) {   // varios meses
+      tb.classList.add("muchas");
+      marco.classList.add("corre");
+      marco.tabIndex = 0;
+      marco.setAttribute("role", "region");
+      marco.setAttribute("aria-labelledby", "hp-pregunta");
+    }
+    marco.append(tb);
+    partes.push(marco);
   }
-  const notas = [...lista(t.notas), ...lista(t.sellos_tardios)];
+  partes.push(...lista(t.notas_tabla).map((x) => parrafo(x, "nota")));
+  const mala = t.no_se_puede_usar;
+  if (mala && typeof mala === "object" && dicho(mala.titulo) && dicho(mala.texto)) partes.push(subtitulo(mala.titulo), parrafo(mala.texto, "nota"));
+  const notas = lista(t.notas);
   if (notas.length) partes.push(subtitulo("Notas"), ...notas.map((x) => parrafo(x, "nota")));
   const origen = lista(t.origen);
   if (origen.length) {
@@ -397,8 +701,9 @@ function mostrarPrimera(r, t) {
 }
 
 function mostrar(r, paquete) {
-  const primera = ES_PRIMERA(r), novedades = esNovedades(r);
-  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+  const versiones = ES_VERSIONES(r), novedades = esNovedades(r);
+  const primera = ES_PRIMERA(r) || versiones;   // las dos se dibujan en el mismo lugar y ordenan igual sus controles
+  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
   estado(r.veredicto, icono, titulo, bajada);
   const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
@@ -409,6 +714,8 @@ function mostrar(r, paquete) {
   $("hoja-primera").replaceChildren();
   if (t && novedades) {
     $("hoja-primera").replaceChildren(...mostrarNovedades(r, t, paquete));
+  } else if (t && versiones) {
+    mostrarVersiones(r, t);
   } else if (t && primera) {
     mostrarPrimera(r, t);
   } else if (t) {
@@ -439,7 +746,7 @@ function mostrar(r, paquete) {
   if (primera) {
     // Primero la hoja y el paquete, despues cada mes (continuidad e historia),
     // despues las capturas y los sellos. Dentro de cada tanda, el orden en que vinieron.
-    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) ? 1 : 2);
+    const tanda = (g) => (g.rotulo === "hoja" || g.rotulo === "paquete" ? 0 : ES_MES.test(g.rotulo) || g.rotulo === "las capturas, de la primera a la última" ? 1 : 2);
     const orden = grupos.map((g, i) => [tanda(g), i, g]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     grupos.splice(0, grupos.length, ...orden.map((x) => x[2]));
   }
@@ -482,6 +789,7 @@ function mostrar(r, paquete) {
 let turno = 0;
 function nuevaBusqueda() {
   turno += 1;
+  soltarDibujo();
   $("hoja").hidden = true;
   $("hoja-primera").replaceChildren();
   $("controles").hidden = true;
