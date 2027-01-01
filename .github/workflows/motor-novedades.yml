@@ -1,9 +1,10 @@
 name: Guarismo motor novedades (manual, solo lectura)
 
 # Workflow MANUAL de "novedades entre dos fechas" (D4, consultas 23.135-B a
-# 23.141, 23.146-B y 23.148-A): la BUSQUEDA (motor/novedades.py), la HOJA
-# (motor/hoja_novedades.py) y el PAQUETE de prueba (motor/paquete_novedades.py).
-# NO tiene reloj y no lo va a tener.
+# 23.141, 23.146-B, 23.148-A y 23.152-A): la BUSQUEDA (motor/novedades.py), la
+# HOJA (motor/hoja_novedades.py), el PAQUETE de prueba
+# (motor/paquete_novedades.py) y la VENTANILLA (motor/ventanilla/novedades.mjs,
+# por motor/ventanilla/cli.mjs). NO tiene reloj y no lo va a tener.
 #
 # QUE HACE
 #   La busqueda arma, con la cadena de anclajes y los registros de descarga, la
@@ -13,9 +14,12 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   los escribe en novedades.csv. El paquete vuelve a correr la busqueda,
 #   exige que la hoja salga byte a byte igual, y junta con que comprobarla sin
 #   entrar a la boveda: la cadena de anclajes entera, los sellos con su .ots
-#   y los registros de descarga de los renglones. Falta la ventanilla, y hasta
-#   entonces LA HOJA Y EL PAQUETE NO SE ENTREGAN A NADIE (quedan en la carpeta
-#   temporal de la corrida y no se suben como adjunto).
+#   y los registros de descarga de los renglones. La ventanilla (paso 7) toma
+#   cada paquete SOLO, sin credenciales del almacen, rehace la hoja entera y
+#   la compara byte a byte, y consulta afuera como un navegador: el sello
+#   publicado en este repo y tres exploradores de Bitcoin. Falta la pagina, y
+#   hasta entonces LA HOJA Y EL PAQUETE NO SE ENTREGAN A NADIE (quedan en la
+#   carpeta temporal de la corrida y no se suben como adjunto).
 #
 # El disparo por "push" es SOLO para la rama de prueba novedades: un workflow
 # nuevo no se puede correr a mano hasta que esta en main. En main no corre
@@ -61,7 +65,20 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   · Paso 6 (19 y 20 de diciembre, sin copias): la busqueda da LISTA con 0 y
 #     la hoja sale con "forma: ninguna" (23.149-A): la hoja corta, que dice
 #     que no hay ninguna copia y no lleva columnas, sellos ni alcance.
-#   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
+#   · Paso 7 (la ventanilla, testigo VENTANILLAENSAYO): por cada paquete, los
+#     renglones de la ventanilla. Tienen que estar en ✓ la huella de la hoja,
+#     las listas diarias, el texto de la hoja ("es el que Guarismo arma con
+#     estos datos") y las copias; con copias, tambien los registros; en el
+#     paso 2, el archivo novedades.csv. Despues, dos renglones por sello: "es
+#     el mismo que esta publicado" y el bloque de Bitcoin. VEREDICTO:
+#     COMPROBADA si todo cerro. PENDIENTE: a un sello le falta su
+#     confirmacion en Bitcoin. INCOMPLETA: no se pudo consultar afuera (el
+#     paquete del paso 2 trae 50 sellos: son muchas consultas seguidas, y un
+#     explorador puede cortar). Ninguna de las dos es una falla, pero hay que
+#     leer cual fue. Un solo ✗ deja el paso en rojo.
+#   · Paso 8: la misma ventanilla con otra huella (la de un QR que no es el
+#     de la hoja) tiene que dar NO_COMPROBADA, codigo 1.
+#   · Los pasos 1 a 6 terminan con "SOLO LECTURA: no se escribio nada".
 
 on:
   workflow_dispatch:
@@ -84,7 +101,7 @@ permissions:
 jobs:
   novedades:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       R2_BUCKET: guarismo-crudo
     steps:
@@ -210,3 +227,50 @@ jobs:
           grep -q '"alcance":null' "$RUNNER_TEMP/h6/hoja.json"
           [ ! -e "$RUNNER_TEMP/h6/novedades.csv" ]
           echo "la hoja del tramo sin copias salio con forma ninguna y sin archivo"
+
+      # La ventanilla NO lleva ninguna credencial: trabaja con el paquete solo,
+      # como el navegador de quien recibe la hoja. Sale a la red a leer el sello
+      # publicado (este repo, rama main) y los exploradores de Bitcoin.
+      - name: 7. La ventanilla comprueba los cuatro paquetes (sin credenciales; VENTANILLAENSAYO)
+        if: ${{ !cancelled() }}
+        run: |
+          mal=0
+          for k in 1 6 5 2; do
+            echo "::group::La ventanilla con el paquete del paso $k"
+            rc=0
+            # la huella va como la del QR: si no esta, el paso queda en rojo (sin ella la ventanilla no la compara)
+            sha="$(cut -d' ' -f1 "$RUNNER_TEMP/h$k/hoja.json.sha256" || true)"
+            [ "${#sha}" -eq 64 ] || mal=1
+            node motor/ventanilla/cli.mjs "$RUNNER_TEMP/h$k/paquete.json" "$sha" > "$RUNNER_TEMP/v$k.txt" || rc=$?
+            cat "$RUNNER_TEMP/v$k.txt"
+            echo "::endgroup::"
+            ok=$(grep -c '^   ✓' "$RUNNER_TEMP/v$k.txt" || true)
+            no=$(grep -c '^   ✗' "$RUNNER_TEMP/v$k.txt" || true)
+            otros=$(grep -c -e '^   ? ' -e '^   … ' -e '^   ~ ' "$RUNNER_TEMP/v$k.txt" || true)
+            echo "paquete del paso $k: codigo $rc · $ok en ✓ · $no en ✗ · $otros sin consultar o pendientes · $(grep 'VEREDICTO' "$RUNNER_TEMP/v$k.txt" || echo 'sin veredicto')"
+            # PENDIENTE e INCOMPLETA no son falla, pero que se vean sin abrir el log
+            grep -q 'VEREDICTO: COMPROBADA' "$RUNNER_TEMP/v$k.txt" || echo "::warning::paquete del paso $k: la ventanilla no dio COMPROBADA (leer el log)"
+            if [ "$rc" -ne 0 ] || [ "$no" -ne 0 ]; then mal=1; fi
+            # lo propio de la hoja tiene que estar en ✓ aunque afuera no conteste nadie:
+            # la huella y el texto (dos renglones [hoja]), las listas diarias y las copias
+            [ "$(grep -c '^   ✓ \[hoja\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq 2 ] || mal=1
+            grep -q '^   ✓ \[hoja\] La hoja es la que indica el código QR' "$RUNNER_TEMP/v$k.txt" || mal=1
+            [ "$(grep -c '^   ✓ \[cadena\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq 1 ] || mal=1
+            # sin copias no hay renglon de registros: el paso 6, o el 1 si el tramo pedido a mano no tiene copias
+            if [ "$k" -eq 6 ] || { [ "$k" -eq 1 ] && grep -q '^   ✓ \[copias\] La hoja no cuenta ninguna copia' "$RUNNER_TEMP/v$k.txt"; }; then quiero=1; else quiero=2; fi
+            [ "$(grep -c '^   ✓ \[copias\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq "$quiero" ] || mal=1
+            if [ "$k" -eq 2 ]; then quiero=1; else quiero=0; fi     # novedades.csv viaja solo en el paso 2
+            [ "$(grep -c '^   ✓ \[archivo\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq "$quiero" ] || mal=1
+          done
+          [ "$mal" -eq 0 ]
+
+      - name: 8. La ventanilla con otra huella tiene que dar NO_COMPROBADA
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          node motor/ventanilla/cli.mjs "$RUNNER_TEMP/h6/paquete.json" 0000000000000000000000000000000000000000000000000000000000000000 > "$RUNNER_TEMP/v8.txt" || rc=$?
+          grep 'VEREDICTO\|^   ✗' "$RUNNER_TEMP/v8.txt" || true
+          echo "codigo de salida: $rc (se espera 1, con NO_COMPROBADA y una sola falla: la huella)"
+          [ "$rc" -eq 1 ] && grep -q 'VEREDICTO: NO_COMPROBADA' "$RUNNER_TEMP/v8.txt"
+          [ "$(grep -c '^   ✗' "$RUNNER_TEMP/v8.txt" || true)" -eq 1 ]
+          grep -q '^   ✗ \[hoja\] La hoja NO coincide con su huella' "$RUNNER_TEMP/v8.txt"
