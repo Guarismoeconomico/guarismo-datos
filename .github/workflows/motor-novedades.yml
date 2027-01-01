@@ -1,17 +1,21 @@
 name: Guarismo motor novedades (manual, solo lectura)
 
 # Workflow MANUAL de "novedades entre dos fechas" (D4, consultas 23.135-B a
-# 23.141, 23.146-B y 23.148-A): la BUSQUEDA (motor/novedades.py) y la HOJA
-# (motor/hoja_novedades.py). NO tiene reloj y no lo va a tener.
+# 23.141, 23.146-B y 23.148-A): la BUSQUEDA (motor/novedades.py), la HOJA
+# (motor/hoja_novedades.py) y el PAQUETE de prueba (motor/paquete_novedades.py).
+# NO tiene reloj y no lo va a tener.
 #
 # QUE HACE
 #   La busqueda arma, con la cadena de anclajes y los registros de descarga, la
 #   lista de copias de archivos y de paginas que Guarismo guardo y tiene
 #   selladas entre dos dias. No abre ninguna copia. La hoja toma esa lista y
 #   arma la hoja canonica con los textos aprobados; con mas de 150 renglones
-#   los escribe en novedades.csv. Son las dos primeras piezas: faltan el
-#   paquete y la ventanilla, y hasta entonces LA HOJA NO SE ENTREGA A NADIE
-#   (queda en la carpeta temporal de la corrida y no se sube como adjunto).
+#   los escribe en novedades.csv. El paquete vuelve a correr la busqueda,
+#   exige que la hoja salga byte a byte igual, y junta con que comprobarla sin
+#   entrar a la boveda: la cadena de anclajes entera, los sellos con su .ots
+#   y los registros de descarga de los renglones. Falta la ventanilla, y hasta
+#   entonces LA HOJA Y EL PAQUETE NO SE ENTREGAN A NADIE (quedan en la carpeta
+#   temporal de la corrida y no se suben como adjunto).
 #
 # El disparo por "push" es SOLO para la rama de prueba novedades: un workflow
 # nuevo no se puede correr a mano hasta que esta en main. En main no corre
@@ -46,6 +50,12 @@ name: Guarismo motor novedades (manual, solo lectura)
 #   · La hoja, en los pasos 1, 2 y 5: "forma: lista" o "forma: archivo", los
 #     renglones de muestra con sus textos, y el sha256 de la hoja. En el paso
 #     2 (290 copias) tiene que salir novedades.csv con 290 renglones.
+#   · El paquete, en los pasos 1, 2, 5 y 6: "la hoja es, byte a byte, la que
+#     arma hoy el motor", cuantos registros de descarga viajan, cuantos
+#     anclajes (la cadena entera hasta el sello del cierre), cuantos sellos y
+#     cuanto pesa. En el paso 2 viaja tambien novedades.csv; en el 6 no viaja
+#     ningun registro. "✗ no sale paquete": algo no cierra entre la hoja y la
+#     boveda, y el paso queda en rojo.
 #   · Paso 5 (1 al 15 de diciembre): una hoja con renglones de las dos
 #     carpetas, con paginas y con "Sin dato".
 #   · Paso 6 (19 y 20 de diciembre, sin copias): la busqueda da LISTA con 0 y
@@ -106,6 +116,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/h1"
           python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n1.json" --salida="$RUNNER_TEMP/h1/hoja.json"
           (cd "$RUNNER_TEMP/h1" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h1/hoja.json" --salida="$RUNNER_TEMP/h1/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h1/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h1/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h1/paquete.json")" -eq 0 ]
 
       - name: 2. Ensayo, un tramo largo (14-oct al 30-dic de 2026; solo lectura)
         if: ${{ !cancelled() }}
@@ -120,6 +133,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/h2"
           python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n2.json" --salida="$RUNNER_TEMP/h2/hoja.json"
           (cd "$RUNNER_TEMP/h2" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h2/hoja.json" --salida="$RUNNER_TEMP/h2/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/paquete.json"
+          grep -q "\"nombre\":\"novedades.csv\",\"sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/novedades.csv" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/paquete.json"
           n=$(( $(grep -c $'\r$' "$RUNNER_TEMP/h2/novedades.csv") - 1 ))
           echo "renglones de novedades.csv, sin el encabezado: $n (se esperan 290)"
           [ "$n" -eq 290 ]
@@ -167,6 +183,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/h5"
           python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n5.json" --salida="$RUNNER_TEMP/h5/hoja.json"
           (cd "$RUNNER_TEMP/h5" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h5/hoja.json" --salida="$RUNNER_TEMP/h5/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h5/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h5/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h5/paquete.json")" -eq 0 ]
           [ ! -e "$RUNNER_TEMP/h5/novedades.csv" ]
 
       - name: 6. Ensayo de la hoja, un tramo sin copias (19 y 20-dic; la hoja corta, 23.149-A)
@@ -183,6 +202,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/h6"
           python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n6.json" --salida="$RUNNER_TEMP/h6/hoja.json"
           (cd "$RUNNER_TEMP/h6" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h6/hoja.json" --salida="$RUNNER_TEMP/h6/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h6/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h6/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h6/paquete.json")" -eq 0 ]
           grep -q '"forma":"ninguna"' "$RUNNER_TEMP/h6/hoja.json"
           grep -q '"copias":0,' "$RUNNER_TEMP/h6/hoja.json"
           grep -q '"alcance":null' "$RUNNER_TEMP/h6/hoja.json"
