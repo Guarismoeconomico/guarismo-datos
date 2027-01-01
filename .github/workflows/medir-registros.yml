@@ -1,0 +1,78 @@
+name: Guarismo medir registros (manual, solo lectura)
+
+# Workflow MANUAL de medir_registros.py. NO tiene reloj y no lo va a tener.
+#
+# POR QUE EXISTE (31-dic-2026)
+#   La hoja de novedades (D4, consultas 23.135 a 23.141) arma cada renglon con
+#   la lista sellada MAS el registro de descarga de su tanda. Los registros de
+#   la mecanica D se habian leido solo en el codigo. Este barrido lee todos
+#   los registros de boveda/indec/ y boveda/mecanicad/ y cuenta como casa cada
+#   copia guardada con su renglon. Es una medicion, no un veredicto: no borra,
+#   no mueve ni marca nada.
+#
+# El disparo por "push" es SOLO para la rama de prueba medir-registros: un
+# workflow nuevo no se puede correr a mano hasta que esta en main. En main no
+# corre solo.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. El script usa dos llamadas, listar
+#   y leer, y no tiene ninguna que escriba. Lee los anclajes y los registros;
+#   no abre ninguna copia.
+#
+# EL LOG ES PUBLICO
+#   El script no imprime el texto de ningun error anotado en un registro ni el
+#   contenido de ningun registro: cuentas, nombres de campos, nombres de
+#   objetos y sitios de las direcciones, todo recortado y sin caracteres raros.
+#   Antes de correrlo se enmascara tambien el sitio del almacen (el secreto
+#   R2_ENDPOINT ya lo enmascara GitHub entero; esto cubre el sitio suelto).
+#
+# CUANDO NO CORRERLO
+#   Entre las 19:15 y las 19:40 (hora argentina): la diaria esta escribiendo y
+#   el ultimo dia saldria a medio hacer.
+#
+# QUE MIRAR EN EL LOG
+#   · REGISTROS: leidos N de N, y que NO diga "MEDICION INCOMPLETA".
+#   · CASAMIENTO: cuantas copias dicen "CASA" y cuantas no, antes y desde el
+#     14-oct.
+#   · Cada lista con ⚠: es un caso en que la hoja no saldria.
+#   · La ultima linea tiene que decir "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [medir-registros]
+    paths: [".github/workflows/medir-registros.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las mismas de motor-hoja. Si un paquete
+      # no coincide con su huella, pip frena y la corrida queda en rojo: no se
+      # toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: Barrido de registros (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: guarismo-crudo
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python medir_registros.py
