@@ -99,6 +99,7 @@
   .buscar input { flex: 1 1 22em; font: .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px 10px; border: 1px solid var(--linea); border-radius: 6px; }
   .buscar button { font: inherit; font-weight: 600; color: #fff; background: var(--verde); border: 0; border-radius: 6px; padding: 8px 16px; cursor: pointer; }
   [hidden] { display: none !important; }
+  @media print { .no-imprimir { display: none; } }
 </style>
 </head>
 <body>
@@ -182,6 +183,8 @@
 </script>
 <script type="module">
 import { verificarPaquete, VERSION } from "./verificar.mjs";
+// La hoja de novedades (D4) se dibuja con su archivo aparte (23.152-A): aca solo el enganche. Testigo: ENGANCHEPAGINA.
+import { esNovedades, cartelNovedades, mostrarNovedades, tituloGrupoNovedades } from "./novedades-pagina.mjs";
 window.ventanillaLista = true;
 
 const $ = (id) => document.getElementById(id);
@@ -234,7 +237,7 @@ function cartelPrimera(r) {
   }
   return null;
 }
-const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2");
+const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !esNovedades(r);
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
   "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 function fechaLarga(iso) {
@@ -393,18 +396,20 @@ function mostrarPrimera(r, t) {
   $("hoja-primera").replaceChildren(...partes);
 }
 
-function mostrar(r) {
-  const primera = ES_PRIMERA(r);
-  const [icono, titulo, bajada] = (primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+function mostrar(r, paquete) {
+  const primera = ES_PRIMERA(r), novedades = esNovedades(r);
+  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
   estado(r.veredicto, icono, titulo, bajada);
   const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
   const t = textoOk && r.hoja && r.hoja.texto;
   $("hoja").hidden = !t;
-  $("hoja-siempre").hidden = Boolean(t && primera);
-  $("hoja-primera").hidden = !(t && primera);
+  $("hoja-siempre").hidden = Boolean(t && (primera || novedades));
+  $("hoja-primera").hidden = !(t && (primera || novedades));
   $("hoja-primera").replaceChildren();
-  if (t && primera) {
+  if (t && novedades) {
+    $("hoja-primera").replaceChildren(...mostrarNovedades(r, t, paquete));
+  } else if (t && primera) {
     mostrarPrimera(r, t);
   } else if (t) {
     $("hoja").hidden = false;
@@ -439,7 +444,9 @@ function mostrar(r) {
     grupos.splice(0, grupos.length, ...orden.map((x) => x[2]));
   }
   const mayuscula = (s) => (primera && typeof s === "string" && s ? s[0].toUpperCase() + s.slice(1) : s);
-  const tituloGrupo = (rot) => rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
+  // Sin hoja (la ventanilla corto antes de devolverla) tambien: "cadena", "copias" y "archivo" son rotulos solo de la hoja de novedades.
+  const tituloGrupo = (rot) => ((novedades || !r.hoja) && tituloGrupoNovedades(rot)) ? tituloGrupoNovedades(rot)
+    : rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
     : /^sello \d/.test(rot) ? `Sello diario del ${fechaLarga(rot.slice(6))} (fecha UTC)`
     : fechas[rot] ? `Captura del ${fechaLarga(fechas[rot])}` : mayuscula(rot);
   $("lista").replaceChildren(...grupos.flatMap((g) => {
@@ -498,7 +505,7 @@ async function comprobar(paquete, sha, mio = nuevaBusqueda()) {
     // 23.27-A: el paso en que va, mientras sea la busqueda vigente.
     const avance = (texto) => { if (mio === turno) $("bajada").textContent = texto; };
     const r = await verificarPaquete(paquete, { shaEsperado: sha, avance });
-    if (mio === turno) mostrar(r);
+    if (mio === turno) mostrar(r, paquete);
   } catch (e) {
     if (mio === turno) estado("NO_COMPROBADA", "❌", "No se pudo comprobar", String(e && e.message || e));
   }
