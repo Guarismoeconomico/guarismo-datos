@@ -1,0 +1,127 @@
+name: Guarismo motor novedades (manual, solo lectura)
+
+# Workflow MANUAL de motor/novedades.py: la BUSQUEDA de "novedades entre dos
+# fechas" (D4, consultas 23.135-B a 23.141). NO tiene reloj y no lo va a tener.
+#
+# QUE HACE
+#   Arma, con la cadena de anclajes y los registros de descarga, la lista de
+#   copias de archivos y de paginas que Guarismo guardo y tiene selladas entre
+#   dos dias. No abre ninguna copia y no arma ninguna hoja: esta es solo la
+#   primera pieza (despues vienen la hoja, el paquete y la ventanilla).
+#
+# El disparo por "push" es SOLO para la rama de prueba novedades: un workflow
+# nuevo no se puede correr a mano hasta que esta en main. En main no corre
+# solo.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. Usa dos llamadas, listar y leer:
+#   lee los anclajes y los registros de descarga del tramo.
+#
+# EL LOG ES PUBLICO
+#   El script imprime cuentas, nombres de copias, huellas, tamanos, dias de
+#   sello y la direccion de la fuente de cada renglon que muestra, todo
+#   recortado y sin caracteres raros. No imprime el texto de ningun error
+#   anotado en un registro ni el mensaje de ninguna excepcion. Antes de
+#   correrlo se enmascara tambien el sitio del almacen.
+#
+# CUANDO NO CORRERLO
+#   Entre las 19:15 y las 19:40 (hora argentina): la diaria esta escribiendo.
+#
+# QUE MIRAR EN EL LOG
+#   · "cadena sellada: N anclajes": la cadena se recalculo contra los sellos.
+#   · Paso 1: LISTA, con sus renglones. Con los valores por defecto (19 al 21
+#     de diciembre de 2026) son los 2 renglones del papel de textos.
+#   · Paso 2 (tramo largo): LISTA, y la cuenta de copias.
+#   · Pasos 3 y 4: tienen que dar SIN_TRAMO (codigo 3); si dan otra cosa, el
+#     paso queda en rojo. Los pasos 2 a 4 corren aunque uno anterior falle.
+#   · Cada paso termina con "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Primer dia del tramo (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-19"
+      hasta:
+        description: "Ultimo dia del tramo (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-21"
+  push:
+    branches: [novedades]
+    paths: [".github/workflows/motor-novedades.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  novedades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      R2_BUCKET: guarismo-crudo
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las mismas de motor-hoja. Si un paquete
+      # no coincide con su huella, pip frena y la corrida queda en rojo: no se
+      # toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: 1. La lista del tramo pedido (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          DESDE: ${{ inputs.desde || '2026-12-19' }}
+          HASTA: ${{ inputs.hasta || '2026-12-21' }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde="$DESDE" --hasta="$HASTA"
+
+      - name: 2. Ensayo, un tramo largo (14-oct al 30-dic de 2026; solo lectura)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-10-14 --hasta=2026-12-30
+
+      - name: 3. Ensayo, un tramo que empieza antes del 14-oct (tiene que dar SIN_TRAMO)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          rc=0; python motor/novedades.py --desde=2026-10-13 --hasta=2026-10-20 --salida="$RUNNER_TEMP/n3.json" || rc=$?
+          echo "codigo de salida: $rc (se espera 3, con SIN_TRAMO)"
+          [ "$rc" -eq 3 ] && grep -q '"resultado":"SIN_TRAMO"' "$RUNNER_TEMP/n3.json"
+
+      - name: 4. Ensayo, un tramo que termina hoy (todavia sin cerrar; tiene que dar SIN_TRAMO)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          hoy="$(TZ=America/Argentina/Buenos_Aires date +%F)"
+          rc=0; python motor/novedades.py --desde=2026-12-01 --hasta="$hoy" --salida="$RUNNER_TEMP/n4.json" || rc=$?
+          echo "codigo de salida: $rc (se espera 3, con SIN_TRAMO)"
+          [ "$rc" -eq 3 ] && grep -q '"resultado":"SIN_TRAMO"' "$RUNNER_TEMP/n4.json"
