@@ -132,7 +132,7 @@ INTERNO = re.compile(r"cloudflarestorage|x-amz-|awsaccesskeyid", re.IGNORECASE)
 CON_ARCHIVO = ("VALOR", "VACIO", "PERIODO_FUERA")
 # La hoja de "primera version" (motor/hoja_primera.py). Van escritos aca y no
 # importados: este archivo tiene que andar aunque ese no este.
-HOJA_PRIMERA = ("guarismo.hoja/2", "plantilla-primera-2026-12-23a")
+HOJA_PRIMERA = ("guarismo.hoja/2", "plantilla-primera-2026-12-31a")
 # La prueba de continuidad. Los mismos numeros y las mismas formas que
 # motor/ventanilla/verificar.mjs (MAX_CORRIDA_MS, SUBIDA_ANTES_MS,
 # FORMA_REGISTRO, FORMA_PLANILLA): si cambian aca, cambian alla.
