@@ -193,6 +193,15 @@
   </section>
 
   <section class="tarjeta">
+    <h2>Cargar el archivo con la prueba</h2>
+    <div class="soltar" id="soltar">
+      <p>Es el archivo que se entregó junto con la hoja (termina en <code>.json</code>). Se puede soltar acá
+      o <label><a href="#" id="elegir">elegirlo de este equipo</a></label>.</p>
+      <input type="file" id="archivo" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <section class="tarjeta">
     <h2>Buscar una hoja por su huella</h2>
     <form id="buscar" class="buscar">
       <label for="huella">La huella está impresa en la hoja, junto a «Huella de la hoja (sha256)». Se puede escribir con los espacios.</label>
@@ -200,15 +209,6 @@
       <button type="submit">Buscar</button>
     </form>
     <p id="huella-error" class="nota" hidden>Eso no parece una huella: son 64 caracteres, con números del 0 al 9 y letras de la a a la f.</p>
-  </section>
-
-  <section class="tarjeta">
-    <h2>Cargar el archivo con la prueba</h2>
-    <div class="soltar" id="soltar">
-      <p>Es el archivo que se entregó junto con la hoja (termina en <code>.json</code>). Se puede soltar acá
-      o <label><a href="#" id="elegir">elegirlo de la compu</a></label>.</p>
-      <input type="file" id="archivo" accept=".json,application/json" hidden>
-    </div>
   </section>
 </main>
 
@@ -869,7 +869,7 @@ function huellaDe(texto) {
 async function inicio(sha) {
   const mio = nuevaBusqueda();
   if (!sha) {
-    estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
+    estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede cargar el archivo con la prueba, más abajo.");
     return;
   }
   // Auditoria 9: "no esta publicado" (404) no es lo mismo que "no se pudo
@@ -891,7 +891,7 @@ async function inicio(sha) {
   if (!paquete) {
     estado("INCOMPLETA", "🔎", "No se pudo buscar la prueba de esta hoja",
       "La consulta a guarismo.com.ar no respondió bien desde este navegador. Se puede volver a intentar más tarde, " +
-      "o comprobar el paquete de prueba más abajo. Huella buscada: " + bloques + ".");
+      "o cargar más abajo el archivo con la prueba. Huella buscada: " + bloques + ".");
     return;
   }
   await comprobar(paquete, sha, mio);
@@ -912,11 +912,11 @@ $("elegir").addEventListener("click", (e) => { e.preventDefault(); $("archivo").
 const MAX_PAQUETE = 64 * 1024 * 1024;
 // 23.112: un archivo que no se puede leer como paquete. No se juzgo ninguna hoja: va en
 // ambar y con una frase fija (antes, en rojo y con el error del navegador, en ingles).
-const GRANDE = "Es demasiado grande para ser un paquete de prueba.";
-const NO_SE_JUZGO = " La hoja no se juzgó: esto no dice nada de ella, ni a favor ni en contra. El paquete es un archivo .json que viene con la hoja digital.";
+const GRANDE = "Es demasiado grande para ser el archivo con la prueba de una hoja.";
+const NO_SE_JUZGO = " La hoja no se juzgó: esto no dice nada de ella, ni a favor ni en contra. El archivo con la prueba termina en .json y se entrega junto con la hoja.";
 function noEsPaquete(err) {
-  estado("INCOMPLETA", "⚠️", "Ese archivo no es un paquete de Guarismo",
-    (err && err.message === GRANDE ? GRANDE : "No se pudo leer como paquete de prueba.") + NO_SE_JUZGO);
+  estado("INCOMPLETA", "⚠️", "Ese archivo no es la prueba de una hoja de Guarismo",
+    (err && err.message === GRANDE ? GRANDE : "No se pudo leer como el archivo con la prueba de una hoja.") + NO_SE_JUZGO);
 }
 // Testigo: PRUEBAENMANO. Si se entro por el QR, el archivo tiene que ser el de ESA hoja. Si es de otra, no se
 // juzga ninguna: una hoja buena no puede salir en rojo porque se cargo el archivo de la de al lado.
@@ -925,6 +925,9 @@ async function comprobarArchivo(f) {
   try {
     const p = await leerArchivo(f), qr = huellaDe(location.hash), suya = huellaDe(p.hoja_sha256);
     if (mio !== turno) return;
+    // El archivo de una caratula trae adentro el de cada hoja: si la del QR es una de ellas, se comprueba esa.
+    const adentro = qr && suya !== qr && Array.isArray(p.paquetes) ? p.paquetes.find((x) => x && huellaDe(x.hoja_sha256) === qr) : null;
+    if (adentro) { await comprobar(adentro, qr, mio); return; }
     if (qr && suya && typeof p.hoja === "string" && suya !== qr) {
       const b = (x) => x.match(/.{8}/g).join(" ");
       estado("INCOMPLETA", "⚠️", "Ese archivo es la prueba de otra hoja",

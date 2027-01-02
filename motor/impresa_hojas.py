@@ -48,7 +48,7 @@ import hoja_serie as HE  # noqa: E402
 import impresa as I  # noqa: E402
 from impresa import e  # noqa: E402
 
-VERSION = "impresa-hojas-2027-01-02b"
+VERSION = "impresa-hojas-2027-01-02c"
 CONOCIDAS = {("primera_version", HP.PLANTILLA), ("versiones_capturadas", HV.PLANTILLA), ("novedades", HN.PLANTILLA),
              ("documento", HD.PLANTILLA), ("serie", HE.PLANTILLA), ("conjunto", C.PLANTILLA)}
 ESQUEMAS = {"conjunto": (C.ESQUEMA_PAQUETE,), "serie": (I.ESQUEMA_PAQUETE, I.ESQUEMA_PAQUETE_INDEC)}
@@ -380,7 +380,7 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete):
     numero = t("numero") if "numero" in hoja["texto"] else ""
     presenta, define, comprobar, alcance = _p(t("presentacion"), "presenta"), _ps(t("definicion")), _p(t("comprobar")), _p(t("alcance")) if t("alcance") else ""
     if hoja["tipo"] not in CON_COMPROBAR:
-        comprobar = f'<p class="qr-txt">{e(I.TXT_QR)}</p>{comprobar}<p>{e(TXT_PRUEBA.format(dir=I.VENTANILLA_VISIBLE))}</p>'
+        comprobar = f'{comprobar}<p>{e(TXT_PRUEBA.format(dir=I.VENTANILLA_VISIBLE))}</p>'
     muestra, origen, sellada = DIBUJAR[hoja["tipo"]](hoja, t)
     t.cerrar()
     s, k = TXT_SECCIONES, 1

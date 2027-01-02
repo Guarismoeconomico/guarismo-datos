@@ -115,8 +115,8 @@ jobs:
             [ "$titulo" = "Hoja comprobada" ] || echo "::warning::pagina $k: no dio \"Hoja comprobada\" (leer el log)"
           done
           echo "paginas: $buenas de 4 dieron \"Hoja comprobada\""
-          # que falte una consulta afuera no es una falla de la hoja, pero con ninguna comprobada no se probo nada
-          [ "$buenas" -ge 1 ] || { echo "::error::ninguna pagina dio \"Hoja comprobada\""; mal=1; }
+          # que falte una consulta afuera no es una falla de la hoja, pero con menos de 3 comprobadas no se probo bastante
+          [ "$buenas" -ge 3 ] || { echo "::error::menos de 3 paginas dieron \"Hoja comprobada\""; mal=1; }
           [ "$vistas" -eq 4 ] || { echo "::error::se miraron $vistas paginas de 4"; mal=1; }
           [ "$mal" -eq 0 ]
 

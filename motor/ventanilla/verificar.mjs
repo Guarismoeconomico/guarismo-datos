@@ -140,7 +140,7 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2027-01-02d";
+export const VERSION = "ventanilla-2027-01-02e";
 // La hoja de "novedades entre dos fechas" (D4) va en su archivo aparte (23.152-A):
 // aca solo esta el enganche, en verificarPaquete. Testigo: ENGANCHENOVEDADES.
 import { verificarNovedades, ESQUEMA_NOVEDADES } from "./novedades.mjs";

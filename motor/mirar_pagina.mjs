@@ -36,4 +36,4 @@ try {
   const html = await leer("document.documentElement.outerHTML");
   clearTimeout(limite);
   process.stdout.write(html + "\n", () => salir(0));
-} catch (e) { clearTimeout(limite); salir(4, e.message); }
+} catch { clearTimeout(limite); salir(4, "Chrome no contesto"); } // sin el texto del error: el log es publico

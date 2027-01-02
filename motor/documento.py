@@ -161,6 +161,9 @@ def _una_captura(e, modulo, reg, copias, cadena, leer, ots, dia):
     sube = _subida(leer, a_reg["clave"], reg["clave"])
     if sube is None or not cap - RELOJ <= sube <= cap + MAX_CORRIDA + RELOJ:
         no("la hora en que se subio el registro no cierra con la de la captura")
+    # La hoja dice que cada sello es posterior a la captura de lo que incluye: la lista diaria no pudo armarse antes.
+    if a_reg["generado"] < cap - RELOJ or a_copia["generado"] < c["t"] - RELOJ:
+        no("una lista diaria dice haberse armado antes que la captura que incluye")
     # Y la copia: se subio en su tanda y, si no se guardo en esta captura, antes de esta captura. Sin esto,
     # un objeto vuelto a subir despues pasaria por "una copia que Guarismo habia guardado".
     subio = _subida(leer, a_copia["clave"], objeto)

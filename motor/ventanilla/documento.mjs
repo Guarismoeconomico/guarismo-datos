@@ -16,7 +16,7 @@
 
 import { mismaDireccion } from "./novedades.mjs";
 
-export const PLANTILLA_DOCUMENTO = "plantilla-documento-2027-01-02d";
+export const PLANTILLA_DOCUMENTO = "plantilla-documento-2027-01-02e";
 export const ESQUEMA_DOCUMENTO = "guarismo.hoja/2";
 
 // Generado desde motor/hoja_documento.py. No tocar a mano.
@@ -27,7 +27,7 @@ const T = {
   D3B: "Guarismo baja el archivo en un momento y anota la fecha y la hora: eso es una captura. Antes o después, la fuente pudo mostrar otra cosa. Ese día puede haber otras capturas del mismo documento, con el mismo contenido o con otro: esta hoja muestra solo la que nombra.",
   D4_GUARDO: "En esa captura, Guarismo bajó el documento, guardó la copia que acompaña esta hoja y dejó un registro de la descarga.",
   D4_IGUAL: "En esa captura, Guarismo bajó el documento y dejó un registro de la descarga. Lo que bajó era idéntico a una copia que ya tenía guardada de una captura anterior. Por eso no guardó otra: esa copia acompaña esta hoja.",
-  D5: "La copia va adentro del archivo con la prueba. La huella es un código de 64 letras y números que se calcula a partir del archivo. Si el archivo cambia en algo, el código cambia.",
+  D5: "La huella es un código de 64 letras y números que se calcula a partir del archivo. Si el archivo cambia en algo, el código cambia. La copia va adentro del archivo con la prueba.",
   COLUMNAS: ["Captura", "Tipo", "Dirección pedida", "Copia", "Tamaño", "Huella (SHA-256)", "Última modificación que declaró el servidor de la fuente", "Sello de la copia (fecha UTC)", "Sello del registro (fecha UTC)"],
   D7: "Guarismo pidió el documento a la dirección que muestra esta hoja. La fecha y la hora de la captura son las que Guarismo anotó en el registro de la descarga, antes de empezar a pedirlo.",
   D9: "Esta hoja dice qué documento bajó Guarismo en la captura que nombra, de qué dirección y cuándo. No dice qué contiene, no afirma que su contenido sea correcto, ni dice si la fuente lo cambió antes o después de esa captura.",
@@ -141,7 +141,7 @@ function controlarForma(paquete, doc) {
   return dias.sort();
 }
 
-// Los anclajes de cada sello, encadenados hasta su cabeza. Devuelve {dia: {anclajes: Map, ultimo}}.
+// Los anclajes de cada sello, encadenados hasta su cabeza. Devuelve {dia: {anclajes: Map, horas: Map, ultimo}}.
 async function leerSellos(paquete, dias, P) {
   const out = {};
   for (const d of dias) {
@@ -152,16 +152,17 @@ async function leerSellos(paquete, dias, P) {
     if (!esObjeto(cab) || !esTexto(cab.hash_cadena) || j.fecha !== d) falla("cadena", "un sello no trae la cabeza de la cadena de su dia");
     try { fin = await P.encadenar(s.cadena.previo, s.cadena.pasos); } catch { falla("cadena", "un anclaje no se puede leer"); }
     if (fin !== cab.hash_cadena) falla("cadena", "la cadena recalculada no llega a la cabeza de un sello");
-    const anclajes = new Map();
+    const anclajes = new Map(), horas = new Map();
     let ultimo = -Infinity;
     for (const p of s.cadena.pasos) {
       if (INTERNO.test(p.texto)) falla("cadena", "un anclaje trae un dato interno del almacen");
       const a = JSON.parse(p.texto), gen = P.msDeAnclaje(a.generado_utc);
       if (!Number.isFinite(gen) || !Array.isArray(a.objetos) || anclajes.has(p.clave)) falla("cadena", "un anclaje no tiene la forma conocida");
       anclajes.set(p.clave, a.objetos);
+      horas.set(p.clave, gen);
       ultimo = Math.max(ultimo, gen);
     }
-    out[d] = { anclajes, ultimo };
+    out[d] = { anclajes, horas, ultimo };
   }
   return out;
 }
@@ -232,6 +233,8 @@ async function derivar(paquete, hoja, sellos, P) {
   // La copia: se subio en su tanda y, si no se guardo en esta captura, antes de esta captura.
   const subio = P.msDeAnclaje(enC.last_modified);
   if (!(subio >= tC - RELOJ_MS && subio <= tC + CORRIDA_MS + RELOJ_MS) || (!guardo && !(subio <= cap + RELOJ_MS))) falla("copia", "la hora en que el almacen recibio la copia no cierra con la de su captura");
+  // La hoja dice que cada sello es posterior a la captura de lo que incluye: la lista diaria no pudo armarse antes.
+  if (!(sellos[doc.sello_registro].horas.get(doc.anclaje_registro) >= cap - RELOJ_MS) || !(sellos[doc.sello_copia].horas.get(doc.anclaje_copia) >= tC - RELOJ_MS)) falla("cadena", "una lista diaria dice haberse armado antes que la captura que incluye");
   if (!["html", "htm"].includes(ext.toLowerCase()) && esTexto(e.content_type) && e.content_type.toLowerCase().includes("html")) falla("copia", "el registro dice que lo que se bajo era una pagina web, y la copia tiene nombre de otro tipo de archivo");
   const final = e.url_final === undefined ? null : e.url_final;
   for (const u of final === null ? [e.url] : [e.url, final]) if (!esTexto(u) || CONTROL.test(u) || !OFICIAL.test(u)) falla("registro", "la direccion no es de un sitio .gob.ar o no se puede mostrar");
@@ -306,8 +309,9 @@ export async function verificarDocumento(paquete, leida, okHoja, conQR, opciones
   if (!conQR) decir("hoja", "emision", "info", CONTROLES.emision);
   decir("documento", "limites", "info", CONTROLES.limites);
   for (const d of dias) {
-    const s = paquete.sellos[d], ult = sellos[d].ultimo;
-    const viejo = Math.min(...[r.vieja, r.captura].filter((x) => x.sello === d).map((x) => x.t));
+    const s = paquete.sellos[d], suyas = [r.vieja, r.captura].filter((x) => x.sello === d).map((x) => x.t);
+    // Bitcoin se compara con lo mas nuevo que incluye el sello: la lista diaria o la captura, lo que sea posterior.
+    const viejo = Math.min(...suyas), ult = Math.max(sellos[d].ultimo, ...suyas);
     await P.verificarSello(`sello ${d}`, { textoSello: s.json, ots: s.ots_base64, archivoSello: `sellos/${d}.json`,
       primero: { dia: d, ms: viejo, utc: isoUtc(viejo) }, ultimo: { dia: d, ms: ult, utc: isoUtc(ult) }, indec: true, genesis: false }, opciones, controles);
   }

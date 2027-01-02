@@ -40,7 +40,7 @@ import hoja_novedades as H  # noqa: E402
 import novedades as N  # noqa: E402
 
 ESQUEMA = "guarismo.hoja/2"
-PLANTILLA = "plantilla-documento-2027-01-02d"     # cambia con CADA cambio de texto
+PLANTILLA = "plantilla-documento-2027-01-02e"     # cambia con CADA cambio de texto
 Mal, SinTexto = H.Mal, H.SinTexto
 
 D1 = "GUARISMO · Copia de un documento"
@@ -57,8 +57,8 @@ D4_GUARDO = ("En esa captura, Guarismo bajó el documento, guardó la copia que 
 D4_IGUAL = ("En esa captura, Guarismo bajó el documento y dejó un registro de la descarga. Lo que bajó era "
             "idéntico a una copia que ya tenía guardada de una captura anterior. Por eso no guardó otra: esa copia "
             "acompaña esta hoja.")
-D5 = ("La copia va adentro del archivo con la prueba. La huella es un código de 64 letras y números que se calcula "
-      "a partir del archivo. Si el archivo cambia en algo, el código cambia.")
+D5 = ("La huella es un código de 64 letras y números que se calcula a partir del archivo. Si el archivo cambia en "
+      "algo, el código cambia. La copia va adentro del archivo con la prueba.")
 COLUMNAS = ["Captura", "Tipo", "Dirección pedida", "Copia", "Tamaño", "Huella (SHA-256)",
             "Última modificación que declaró el servidor de la fuente", "Sello de la copia (fecha UTC)",
             "Sello del registro (fecha UTC)"]
