@@ -820,6 +820,18 @@ FUENTES = {
         "etiquetador": "cronograma_licitaciones",
         "organismo": "Secretaria de Finanzas",
     },
+    # El del primer semestre de 2027: la otra fuente que pedia la nota de arriba.
+    # Vista el 1-ene-2027 en la pagina "Licitaciones de letras y bonos del
+    # Tesoro", que la enlaza; su article:modified_time es del 29-dic-2026. Esta
+    # vez la pagina es por SEMESTRE: a mitad de año hay que mirar si sale otra.
+    # La de 2026 sigue: la pagina existe y su PDF se puede reemplazar.
+    # Testigo: CRONOGRAMADOSMILVEINTISIETE.
+    "finanzas_licit_cronograma_2027s1": {
+        "url": "https://www.argentina.gob.ar/economia/finanzas/licitaciones-de-letras-y-bonos-del-tesoro/cronograma-2027-1deg-semestre",
+        "desc": "Finanzas — cronograma 2027, primer semestre, de llamados y licitaciones del Tesoro",
+        "etiquetador": "cronograma_licitaciones",
+        "organismo": "Secretaria de Finanzas",
+    },
 
     # --- USDA, WASDE. Reconocido el 21-sep-2026 sobre el HTML crudo. ---
     #
