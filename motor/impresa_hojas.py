@@ -48,7 +48,7 @@ import hoja_serie as HE  # noqa: E402
 import impresa as I  # noqa: E402
 from impresa import e  # noqa: E402
 
-VERSION = "impresa-hojas-2027-01-02a"
+VERSION = "impresa-hojas-2027-01-02b"
 CONOCIDAS = {("primera_version", HP.PLANTILLA), ("versiones_capturadas", HV.PLANTILLA), ("novedades", HN.PLANTILLA),
              ("documento", HD.PLANTILLA), ("serie", HE.PLANTILLA), ("conjunto", C.PLANTILLA)}
 ESQUEMAS = {"conjunto": (C.ESQUEMA_PAQUETE,), "serie": (I.ESQUEMA_PAQUETE, I.ESQUEMA_PAQUETE_INDEC)}
@@ -58,6 +58,13 @@ TXT_NOTAS, TXT_CAPTURAS, TXT_GRAFICO = "Notas", "Las capturas y sus sellos", "El
 TXT_BLOQUE, TXT_BLOQUE_UNA = "Columnas {a} a {b} de {n}", "Columna {a} de {n}"
 TXT_BLOQUE_SIGUE = ". La columna anterior a la primera de esta tabla es la última de la tabla de arriba."
 TXT_ANCLA = "Los sellos se anclan en"          # no la huella de ESTA hoja: se anclan los sellos de las capturas
+# La prueba se entrega en mano (23.182-A; textos de la 23.198-A). Las tres hojas nuevas ya lo dicen en su texto:
+# en las otras, este renglon reemplaza al de impresa.py, que manda a escribir la huella (sin la prueba no alcanza).
+TXT_PRUEBA = "Para comprobarla hace falta el archivo con la prueba, que se entrega con esta hoja. Se carga en {dir}; el QR abre esa página."
+TXT_LECTURA = ("Lo que se comprueba es el archivo con la prueba, no este papel. El papel tiene que decir lo mismo que muestra la página "
+               "al cargar el archivo.")
+TXT_GUARDAR = "Guardar el archivo con la prueba"
+CON_COMPROBAR = ("documento", "serie", "conjunto")
 TXT_GUARDAR_NOTA = ("Lleva la prueba de esta hoja: los archivos guardados, los anclajes, la cadena y los sellos. Con ese archivo, "
                     "la hoja se puede comprobar en la ventanilla cuando se quiera.")
 TXT_GUARDAR_SIN_CAPTURAS = "Lleva la hoja digital. Esta hoja no nombra ninguna captura, así que no hay archivos para comprobar."
@@ -97,15 +104,16 @@ CSS = """
 .ficha-h dl,.datos-h{margin:0;display:grid;gap:1mm 5mm}
 .datos-h{grid-template-columns:1fr 1fr;border-top:1px solid var(--tinta);border-bottom:1px solid var(--regla);padding:2mm 0;margin:2mm 0}
 .datos-h .ancho{grid-column:1/-1}
-.ficha-h dt,.datos-h dt{font-size:6.9pt;color:var(--tinta2)}
+.ficha-h dt,.datos-h dt{font-size:8pt;color:var(--tinta2)}
 .ficha-h dd,.datos-h dd{margin:0;font-size:8.6pt;overflow-wrap:anywhere}
-.datos-h dd.fijo{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:7.6pt;word-break:break-all}
+.datos-h dd.fijo{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:8pt;word-break:break-all}
 .ficha-h dd.valor{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12pt;font-weight:700;font-variant-numeric:tabular-nums}
 .fichas.una .ficha-h dd.valor{font-size:18pt}
 .copia-h{border-top:1px solid var(--tinta);padding:2mm 0;break-inside:avoid}
 .copia-h .datos-h{border:0;padding:0;margin:0;grid-template-columns:1fr 1fr 1fr}
 svg.grafico-h{display:block;width:100%;height:auto;margin:1mm 0}
 .c .dibujo{break-inside:avoid}
+.c .c-integridad dl{font-size:8pt}
 @media screen and (max-width:230mm){.datos-h,.copia-h .datos-h{grid-template-columns:1fr}.c .c-tabla{display:block;overflow-x:auto}}
 """
 
@@ -371,13 +379,22 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete):
     h1 = "".join(f"<h1>{e(x)}</h1>" for x in (pregunta if isinstance(pregunta, list) else [pregunta]))
     numero = t("numero") if "numero" in hoja["texto"] else ""
     presenta, define, comprobar, alcance = _p(t("presentacion"), "presenta"), _ps(t("definicion")), _p(t("comprobar")), _p(t("alcance")) if t("alcance") else ""
+    if hoja["tipo"] not in CON_COMPROBAR:
+        comprobar = f'<p class="qr-txt">{e(I.TXT_QR)}</p>{comprobar}<p>{e(TXT_PRUEBA.format(dir=I.VENTANILLA_VISIBLE))}</p>'
     muestra, origen, sellada = DIBUJAR[hoja["tipo"]](hoja, t)
     t.cerrar()
     s, k = TXT_SECCIONES, 1
     secciones = f'<h2 class="c-sec"><span>{k}</span> · {e(s[0])}</h2><div class="define">{define}</div>{muestra}'
+    junto = ""
     if origen:
         k += 1
-        secciones += f'<h2 class="c-sec"><span>{k}</span> · {e(s[1])}</h2><div class="origen-h">{origen}</div>'
+        bloque = f'<h2 class="c-sec"><span>{k}</span> · {e(s[1])}</h2><div class="origen-h">{origen}</div>'
+        # En estas dos, si no entra todo en una pagina, el corte va aca: en una se lee que muestra, y en la otra de donde
+        # sale, como se comprueba y el alcance. En las demas el origen puede ser largo (tablas) y sigue corrido.
+        if hoja["tipo"] in ("documento", "serie"):
+            junto = bloque
+        else:
+            secciones += bloque
     firma = ""
     if sellada:
         dx, dy, giro = I.calce(sha)
@@ -390,25 +407,23 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete):
 {I.trama_svg(sha)}
 {h1}{presenta}
 {secciones}
-<div class="cierre">
+<div class="cierre">{junto}
 <h2 class="c-sec"><span>{k + 1}</span> · {e(s[2])}</h2>
 <section class="c-integridad">
 <div><dl><dt>{e(I.TXT_C_FILAS[0])}</dt><dd class="bloques">{e(I.mono_sha(sha))}</dd>{ancla}</dl>
-<p class="qr-txt">{e(I.TXT_QR)}</p>
-{comprobar}
-<p>{e(I.TXT_DIRECCION.format(dir=I.VENTANILLA_VISIBLE))}</p></div>
+{comprobar}</div>
 <div class="c-qr">{qr}</div>
 </section>
 <h2 class="c-sec"><span>{k + 2}</span> · {e(s[3])}</h2>
-<div class="final"><div class="c-alcance">{alcance}<p>{e(I.TXT_LECTURA)}</p></div>{firma}</div>
+<div class="final"><div class="c-alcance">{alcance}<p>{e(TXT_LECTURA)}</p></div>{firma}</div>
 </div>
 </main>"""
     # El pie va adentro de una comilla de CSS: el titulo es un texto fijo de la casa, y se controla igual.
     if not titulo.isprintable() or any(x in titulo for x in '"\\<>'):
         raise ErrorImpresa("un titulo que no puede ir al pie de la pagina")
     pie, pagina = TXT_PIE.format(titulo=titulo, sha=sha), I.TXT_PAGINA.format(n='" counter(page) "', total='" counter(pages) "')
-    css = (f'@page{{@bottom-left{{content:"{pie}";font:6.5pt ui-monospace,Menlo,Consolas,monospace;color:#66625a}}'
-           f'@bottom-right{{content:"{pagina}";font:6.5pt system-ui,sans-serif;color:#66625a}}}}')
+    css = (f'@page{{@bottom-left{{content:"{pie}";font:7pt ui-monospace,Menlo,Consolas,monospace;color:#66625a}}'
+           f'@bottom-right{{content:"{pagina}";font:7pt system-ui,sans-serif;color:#66625a}}}}')
     b64, nota = (lambda b: base64.b64encode(b).decode("ascii")), nota_de_guardar(hoja)
     return f"""<!DOCTYPE html>
 <html lang="es-AR">
@@ -424,7 +439,7 @@ def armar_pagina(hoja, datos_hoja, sha, datos_paquete):
 </head>
 <body>
 {cuerpo}
-<aside class="digital"><button type="button" id="guardar">{e(I.TXT_GUARDAR)}</button><p>{e(nota)}</p><p><a href="{e(url)}" rel="noopener noreferrer">{e(I.VENTANILLA_VISIBLE)}</a></p></aside>
+<aside class="digital"><button type="button" id="guardar">{e(TXT_GUARDAR)}</button><p>{e(nota)}</p><p><a href="{e(url)}" rel="noopener noreferrer">{e(I.VENTANILLA_VISIBLE)}</a></p></aside>
 <script type="application/octet-stream" id="guarismo-paquete" data-archivo="paquete-{sha[:12]}.json">{b64(datos_paquete)}</script><script>{I.JS}</script>
 <script type="application/octet-stream" id="guarismo-hoja" data-sha256="{e(sha)}" data-qr-version="{version_qr}">{b64(datos_hoja)}</script>
 </body>

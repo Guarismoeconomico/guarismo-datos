@@ -11,7 +11,7 @@
 //
 // Los textos de la hoja NO se escriben a mano: los genera un script desde motor/conjunto.py.
 
-export const PLANTILLA_CONJUNTO = "plantilla-conjunto-2027-01-02b";
+export const PLANTILLA_CONJUNTO = "plantilla-conjunto-2027-01-02c";
 export const ESQUEMA_CONJUNTO = "guarismo.hoja/2";
 export const PAQUETE_CONJUNTO = "guarismo.paquete/3";
 
@@ -21,18 +21,17 @@ const T = {
   J1_SIN_NOV: "GUARISMO · Documentos",
   J2: {"cruce": "{n} hojas que van juntas, con {m} series.", "documentos": "{n} hojas que van juntas: {m} de documentos{y}."},
   J2_NOV: {"0": "", "1": " y una de novedades", "2": " y {k} de novedades"},
-  J3: "Esta hoja es una carátula: nombra las hojas que van juntas y la huella de cada una. Lo que afirma cada hoja lo dice ella misma, y se comprueba por separado.",
+  J3: "Esta hoja es una carátula: nombra las hojas que van juntas y la huella de cada una. Cada hoja dice lo suyo y trae su propia prueba. El archivo de esta carátula las reúne: al cargarlo se comprueban todas.",
   J4: {"cruce": "Cada serie va en su hoja, con su unidad y sus fechas. Esta carátula no hace cuentas entre las series, no las compara y no afirma que una tenga relación con otra.", "documentos": "Esta carátula no compara los documentos, no afirma que entre ellos haya un cambio de base o de método, ni dice si son distintos, en qué o por qué."},
   COLUMNAS: ["Hoja", "Qué es", "Qué muestra", "Huella de la hoja (SHA-256)"],
   J5: "El orden de las hojas no indica importancia ni relación entre ellas.",
-  J6: "El paquete de esta carátula lleva adentro el paquete de prueba de cada hoja, entero. Al comprobarla en la ventanilla se comprueban todas, una por una.",
   J7: "Esta carátula dice qué hojas van juntas. No agrega ningún dato a los de esas hojas, ni afirma que sean todas las que Guarismo podría armar.",
   NUMEROS: {"2": "Dos", "3": "Tres", "4": "Cuatro", "5": "Cinco", "6": "Seis", "7": "Siete", "8": "Ocho", "9": "Nueve", "10": "Diez", "11": "Once", "12": "Doce", "13": "Trece", "14": "Catorce", "15": "Quince", "16": "Dieciséis", "17": "Diecisiete", "18": "Dieciocho", "19": "Diecinueve", "20": "Veinte"},
   CLASES: {"cruce": [["serie", "primera_version", "as_of"], 2, 4], "documentos": [["documento", "novedades"], 2, 20]},
-  CONOCIDAS: {"as_of": [["guarismo.hoja/1", "plantilla-2026-12-13d"], ["guarismo.hoja/1", "plantilla-indec-2026-12-16a"]], "primera_version": [["guarismo.hoja/2", "plantilla-primera-2026-12-31a"]], "serie": [["guarismo.hoja/2", "plantilla-serie-2027-01-02b"]], "documento": [["guarismo.hoja/2", "plantilla-documento-2027-01-02c"]], "novedades": [["guarismo.hoja/2", "plantilla-novedades-2027-01-01b"]]},
+  CONOCIDAS: {"as_of": [["guarismo.hoja/1", "plantilla-2026-12-13d"], ["guarismo.hoja/1", "plantilla-indec-2026-12-16a"]], "primera_version": [["guarismo.hoja/2", "plantilla-primera-2026-12-31a"]], "serie": [["guarismo.hoja/2", "plantilla-serie-2027-01-02c"]], "documento": [["guarismo.hoja/2", "plantilla-documento-2027-01-02d"]], "novedades": [["guarismo.hoja/2", "plantilla-novedades-2027-01-01b"]]},
   MARCA: "GUARISMO · ",
   PRESENTA: "Guarismo guarda copias fechadas de datos que publican otros. No produce esos datos.",
-  COMPROBAR: "Cualquiera puede comprobar esta hoja en la ventanilla pública de Guarismo, sin ser cliente y sin crear una cuenta.",
+  COMPROBAR: "Para comprobarla hace falta el archivo con la prueba, que se entrega con esta hoja. Se carga en guarismo.com.ar/verificar; el QR abre esa página. Quien tenga ese archivo puede comprobar la hoja, sin ser cliente y sin crear una cuenta. La huella que muestra la página tiene que ser igual a la de la hoja impresa.",
 };
 
 export const CONTROLES = {
@@ -98,7 +97,7 @@ function caratula(clase, hojas) {
   return { esquema: ESQUEMA_CONJUNTO, plantilla: PLANTILLA_CONJUNTO, tipo: "conjunto", registro: null, pedido: { clase },
     hojas: hojas.map(({ h, sha }) => ({ tipo: h.tipo, sha256: sha })),
     texto: { titulo, presentacion: T.PRESENTA, pregunta, definicion: [T.J3, T.J4[clase]], columnas: T.COLUMNAS, filas,
-      notas: [T.J5, T.J6], comprobar: T.COMPROBAR, alcance: T.J7 } };
+      notas: [T.J5], comprobar: T.COMPROBAR, alcance: T.J7 } };
 }
 
 // Cada direccion se consulta una vez por conjunto. Solo se guarda lo que contesto bien: un corte se reintenta.

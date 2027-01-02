@@ -16,30 +16,35 @@
 
 import { mismaDireccion } from "./novedades.mjs";
 
-export const PLANTILLA_DOCUMENTO = "plantilla-documento-2027-01-02c";
+export const PLANTILLA_DOCUMENTO = "plantilla-documento-2027-01-02d";
 export const ESQUEMA_DOCUMENTO = "guarismo.hoja/2";
 
 // Generado desde motor/hoja_documento.py. No tocar a mano.
 const T = {
   D1: "GUARISMO · Copia de un documento",
-  D2: "Documento que Guarismo bajó en la captura del {cuando}.",
+  D2: "{tipo} que Guarismo bajó de {sitio} el {cuando}.",
   D3A: "En esta hoja, el documento es el archivo que entregó el servidor de la fuente cuando Guarismo lo pidió en esa captura: una planilla, un informe, un calendario o una página web, entre otros. Cuando guarda una copia, Guarismo no le cambia nada al archivo.",
-  D3B: "Una captura es una bajada de un archivo o de una página, con su fecha y hora. No es una afirmación sobre todo lo que mostró la fuente ese día: antes o después de esa hora pudo mostrar otra cosa. Ese día puede haber otras capturas del mismo documento, con el mismo contenido o con otro: esta hoja muestra solo la que nombra.",
+  D3B: "Guarismo baja el archivo en un momento y anota la fecha y la hora: eso es una captura. Antes o después, la fuente pudo mostrar otra cosa. Ese día puede haber otras capturas del mismo documento, con el mismo contenido o con otro: esta hoja muestra solo la que nombra.",
   D4_GUARDO: "En esa captura, Guarismo bajó el documento, guardó la copia que acompaña esta hoja y dejó un registro de la descarga.",
-  D4_IGUAL: "En esa captura, Guarismo bajó el documento y dejó un registro de la descarga. Lo que bajó tiene la misma huella y el mismo tamaño que una copia que Guarismo había guardado en una captura anterior. Esa es la copia que acompaña esta hoja.",
-  D5: "La copia viaja en el paquete de esta hoja. Su huella permite comprobar que es la misma: si se cambia algo del archivo, la huella es otra.",
+  D4_IGUAL: "En esa captura, Guarismo bajó el documento y dejó un registro de la descarga. Lo que bajó era idéntico a una copia que ya tenía guardada de una captura anterior. Por eso no guardó otra: esa copia acompaña esta hoja.",
+  D5: "La copia va adentro del archivo con la prueba. La huella es un código de 64 letras y números que se calcula a partir del archivo. Si el archivo cambia en algo, el código cambia.",
   COLUMNAS: ["Captura", "Tipo", "Dirección pedida", "Copia", "Tamaño", "Huella (SHA-256)", "Última modificación que declaró el servidor de la fuente", "Sello de la copia (fecha UTC)", "Sello del registro (fecha UTC)"],
   D7: "Guarismo pidió el documento a la dirección que muestra esta hoja. La fecha y la hora de la captura son las que Guarismo anotó en el registro de la descarga, antes de empezar a pedirlo.",
   D9: "Esta hoja dice qué documento bajó Guarismo en la captura que nombra, de qué dirección y cuándo. No dice qué contiene, no afirma que su contenido sea correcto, ni dice si la fuente lo cambió antes o después de esa captura.",
   PRESENTA: "Guarismo guarda copias fechadas de datos que publican otros. No produce esos datos.",
-  COMPROBAR: "Cualquiera puede comprobar esta hoja en la ventanilla pública de Guarismo, sin ser cliente y sin crear una cuenta.",
+  COMPROBAR: "Para comprobarla hace falta el archivo con la prueba, que se entrega con esta hoja. Se carga en guarismo.com.ar/verificar; el QR abre esa página. Quien tenga ese archivo puede comprobar la hoja, sin ser cliente y sin crear una cuenta. La huella que muestra la página tiene que ser igual a la de la hoja impresa.",
   CUANDO: "{dia} a las {hora}",
   TIPO: {"archivo": "Archivo", "pagina": "Página"},
   TERMINO: "La descarga terminó en: {direccion}",
   BYTES: "{n} bytes",
   SIN_DATO: "Sin dato",
-  NOTAS: ["«Página» es lo que el servidor entregó en la dirección de una página web que Guarismo sigue (un listado, un calendario o la página de una publicación). «Archivo» es cualquier otro: una planilla, un documento o una página web suelta, como una noticia.", "El nombre de la copia lo pone Guarismo y no prueba qué contiene. Antes de la extensión lleva la fecha y la hora (UTC) en que empezó la tanda de capturas en la que se guardó, y un número interno. Si la copia se guardó en una captura anterior, esa fecha es la de aquella tanda.", "La última modificación es la que declaró el servidor al responder el pedido, según la anotó Guarismo en el registro de la descarga. Guarismo no la comprobó. No es una fecha de publicación, y no es la fecha que algunas páginas declaran dentro de su propio código. «Sin dato»: el registro de la descarga no trae una última modificación.", "La huella es el SHA-256 de la copia guardada.", "Las horas son de Argentina (UTC−3)."],
-  SELLOS: ["La copia y el registro de la descarga están incluidos en los sellos diarios de Guarismo de las fechas que muestra esta hoja (UTC). Los sellos se anclan en Bitcoin con OpenTimestamps. El sello siempre es posterior a la captura: sobre el tiempo que pasó entre la captura y el sello, solo está lo que anotó Guarismo.", "Un sello prueba que lo sellado ya existía cuando se selló. La fecha y la hora de cada captura son las que anotó Guarismo en el registro."],
+  N_PAGINA: "«Página» es lo que el servidor entregó en la dirección de una página web que Guarismo sigue (un listado, un calendario o la página de una publicación). «Archivo» es cualquier otro: una planilla, un documento o una página web suelta, como una noticia.",
+  N_COPIA: "El nombre de la copia lo pone Guarismo y no prueba qué contiene. Antes de la extensión lleva la fecha y la hora (UTC) en que empezó la tanda de capturas en la que se guardó, y un número interno. Si la copia se guardó en una captura anterior, esa fecha es la de aquella tanda.",
+  N_ULTIMA: "La última modificación es la que declaró el servidor al responder el pedido, según la anotó Guarismo en el registro de la descarga. Guarismo no la comprobó. No es una fecha de publicación, y no es la fecha que algunas páginas declaran dentro de su propio código.",
+  N_SIN_DATO: "La última modificación es la que declaró el servidor al responder el pedido, según la anotó Guarismo en el registro de la descarga. Guarismo no la comprobó. No es una fecha de publicación, y no es la fecha que algunas páginas declaran dentro de su propio código. «Sin dato»: el registro de la descarga no trae una última modificación.",
+  N_HUELLA: "La huella es el SHA-256 de la copia guardada.",
+  HORAS: "Las horas son de Argentina (UTC−3).",
+  SELLOS: ["La copia y el registro de la descarga están incluidos en los sellos diarios de Guarismo de las fechas que muestra esta hoja (UTC). Los sellos se anclan en Bitcoin con OpenTimestamps. El registro de la descarga se selló después de esta captura. La copia se selló después de la captura en la que se guardó, que puede ser anterior a esta. Sobre el tiempo entre cada captura y su sello, solo está lo que anotó Guarismo.", "Un sello prueba que lo sellado ya existía cuando se selló. La fecha y la hora de cada captura son las que anotó Guarismo en el registro."],
 };
 
 export const CONTROLES = {
@@ -103,6 +108,8 @@ function msCaptura(v) {
 }
 const isoUtc = (t) => new Date(t).toISOString().slice(0, 19) + "Z";
 const diaUtc = (t) => new Date(t).toISOString().slice(0, 10);
+// El sitio de la direccion pedida, sin www. ni puerto. La direccion ya paso por OFICIAL.
+const sitio = (d) => d.split("/")[2].split(":")[0].replace(/^www\./, "");
 const diaArg = (t) => diaUtc(t - ARG_MS);
 
 function mismas(o, claves) {
@@ -248,13 +255,13 @@ async function derivar(paquete, hoja, sellos, P) {
       esquema: ESQUEMA_DOCUMENTO, plantilla: PLANTILLA_DOCUMENTO, tipo: "documento", registro: null,
       pedido: { documento: `${modulo}/${nombre}`, fecha: diaArg(cap) }, documento,
       texto: {
-        titulo: T.D1, presentacion: T.PRESENTA, pregunta: poner(T.D2, { cuando: cuando(cap) }),
+        titulo: T.D1, presentacion: T.PRESENTA, pregunta: poner(T.D2, { tipo: T.TIPO[tipo], sitio: sitio(e.url), cuando: cuando(cap) }),
         definicion: [T.D3A, T.D3B], hecho: guardo ? T.D4_GUARDO : T.D4_IGUAL, acompana: T.D5,
         columnas: T.COLUMNAS,
         celdas: [cuando(cap), T.TIPO[tipo], otra === null ? e.url : `${e.url}\n${T.TERMINO.replace("{direccion}", () => otra)}`,
           documento.copia, poner(T.BYTES, { n: P.conComa(String(enC.bytes)) }), enC.sha256,
           um === null ? T.SIN_DATO : cuando(Date.parse(um)), larga(doc.sello_copia), larga(doc.sello_registro)],
-        notas: T.NOTAS, origen: T.D7, sellos: T.SELLOS, comprobar: T.COMPROBAR, alcance: T.D9,
+        notas: [...(tipo === "pagina" ? [T.N_PAGINA] : []), T.N_COPIA, um === null ? T.N_SIN_DATO : T.N_ULTIMA, T.N_HUELLA, T.HORAS], origen: T.D7, sellos: T.SELLOS, comprobar: T.COMPROBAR, alcance: T.D9,
       },
     },
   };

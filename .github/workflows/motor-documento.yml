@@ -16,8 +16,9 @@ name: Guarismo motor copia de un documento (manual, solo lectura)
 #     que se guardo (21-dic) y un dia sin cambios (29-dic), una de las primeras
 #     semanas (10-sep), un PDF, un archivo de un listado y una pagina web.
 #     En cada uno: "la hoja es, byte a byte, la que arma hoy el motor".
-#   · Paso 2, tres que tienen que dar SIN_HOJA (codigo 3): la captura fallida
-#     del PIB del 3-sep, un documento del USDA y uno que no existe.
+#   · Paso 2, tres que tienen que dar SIN_HOJA (codigo 3): un documento del USDA,
+#     uno que no existe y la captura fallida del PIB del 3-sep, mirada sola. Con
+#     el dia entero sale la hoja: la ultima captura de ese dia trajo la planilla.
 #   · Paso 3: la ventanilla, sin credenciales, da COMPROBADA en los seis (si falta
 #     una consulta afuera o una confirmacion, avisa y no corta: leer el log).
 #   · Paso 4: la pagina dibuja "Hoja comprobada" y un boton en los seis.
@@ -75,7 +76,7 @@ jobs:
           FIN
           [ "$k" -eq 6 ]
 
-      - name: 2. Dos que no tienen que salir, y un dia con una captura fallida y otra buena
+      - name: 2. Tres que no tienen que salir, y el 3-sep entero, que si
         if: ${{ !cancelled() }}
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -93,10 +94,27 @@ jobs:
           indec/usda_circular_grain|2026-12-29|no es de un sitio oficial argentino
           indec/no_existe|2026-12-29|no hay ninguna captura de ese documento
           FIN
-          # El 3-sep hubo cuatro capturas: una guardo una pagina web con nombre de
-          # planilla (37.465 bytes) y la ultima trajo la planilla. Tiene que salir esa.
-          # El caso de un dia que solo tiene la fallida esta en el banco, no aca: en el
-          # archivo real no hay ninguno.
+          # El 3-sep hubo cuatro capturas del PIB: una guardo una pagina web con nombre de
+          # planilla (37.465 bytes) y la ultima trajo la planilla. El motor mira primero la
+          # ultima: con el dia entero sale esa, y a la fallida ni llega. Por eso, antes, se le
+          # deja ver SOLO la tanda de la fallida: se tiene que negar, y por ese motivo.
+          rc=0; python - > "$RUNNER_TEMP/sola.txt" <<'PY' || rc=$?
+          import sys
+          sys.path.insert(0, "motor")
+          import documento as D, novedades as N
+          todo = N._clasificar
+          def una(cadena):
+              copias, registros = todo(cadena)
+              f = [k for k, c in copias.items() if "/pib_oferta_demanda_20260903T" in k and c["bytes"] == 37465]
+              if len(f) != 1:
+                  print("no se encontro la copia fallida"); sys.exit(9)
+              tanda = tuple(N.RE_COPIA.fullmatch(f[0]).groups()[2:4])
+              return copias, {k: r for k, r in registros.items() if k[1:] == tanda}
+          N._clasificar = una
+          sys.exit(D.main(["--documento=indec/pib_oferta_demanda", "--fecha=2026-09-03"]))
+          PY
+          cat "$RUNNER_TEMP/sola.txt"; echo "codigo $rc (se espera 3, porque \"es una captura fallida\")"
+          if [ "$rc" -ne 3 ] || ! grep -qF "es una captura fallida" "$RUNNER_TEMP/sola.txt"; then mal=1; fi
           rc=0; python motor/documento.py --documento=indec/pib_oferta_demanda --fecha=2026-09-03 > "$RUNNER_TEMP/si.txt" || rc=$?
           cat "$RUNNER_TEMP/si.txt"; echo "codigo $rc (se espera 0, con la planilla de 758272 bytes)"
           if [ "$rc" -ne 0 ] || ! grep -qF " 758272 bytes " "$RUNNER_TEMP/si.txt"; then mal=1; fi
@@ -121,17 +139,17 @@ jobs:
         run: |
           s="$RUNNER_TEMP/sitio"; mkdir -p "$s/paquetes"; cp motor/ventanilla/index.html motor/ventanilla/*.mjs "$s/"
           python -m http.server 8123 --bind 127.0.0.1 --directory "$s" > /dev/null 2>&1 &
-          sleep 2; mal=0; vistas=0
+          sleep 2; mal=0; vistas=0; buenas=0
           for k in 1 2 3 4 5 6; do
             sha="$(cut -d' ' -f1 "$RUNNER_TEMP/d$k/hoja.json.sha256")"; cp "$RUNNER_TEMP/d$k/paquete.json" "$s/paquetes/$sha.json"
-            # a veces Chrome se cuelga (3 de 6 el 2-ene-2027): hasta cuatro intentos, cada uno con perfil limpio
-            for i in 1 2 3 4; do
+            # a veces Chrome se cuelga (3 de 6 el 2-ene-2027): hasta tres intentos, cada uno con perfil limpio
+            for i in 1 2 3; do
               rc=0; timeout -k 10 60 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 --user-data-dir="$RUNNER_TEMP/c$k-$i" \
                 --virtual-time-budget=240000 --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" 2> /dev/null || rc=$?
               if [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ]; then break; fi
               echo "pagina $k: Chrome se colgo en el intento $i"
             done
-            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::pagina $k: Chrome se colgo cuatro veces, no se pudo mirar"; continue; fi
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::pagina $k: Chrome se colgo tres veces, no se pudo mirar"; continue; fi
             titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom$k.html" | head -1 | sed 's/^[^>]*>//' || true)"
             falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom$k.html" | wc -l)
             boton=$(grep -o 'Guardar el documento' "$RUNNER_TEMP/dom$k.html" | wc -l)
@@ -139,12 +157,15 @@ jobs:
             vistas=$((vistas+1)); [ "$falla" -eq 0 ] || mal=1
             # sin una consulta afuera o con el sello por confirmar no hay boton: se avisa. Cualquier otro titulo es falla.
             case "$titulo" in
-              "Hoja comprobada") [ "$boton" -eq 1 ] || mal=1 ;;
+              "Hoja comprobada") buenas=$((buenas+1)); [ "$boton" -eq 1 ] || mal=1 ;;
               "Comprobación incompleta"|"Comprobada, con el sello de Bitcoin pendiente") ;;
               *) mal=1 ;;
             esac
             [ "$titulo" = "Hoja comprobada" ] || echo "::warning::pagina $k: no dio \"Hoja comprobada\" (leer el log)"
           done
+          echo "paginas: $buenas de 6 dieron \"Hoja comprobada\""
+          # que falte una consulta afuera no es una falla de la hoja, pero con ninguna comprobada no se probo nada
+          [ "$buenas" -ge 1 ] || { echo "::error::ninguna pagina dio \"Hoja comprobada\""; mal=1; }
           [ "$vistas" -eq 6 ] || { echo "::error::se miraron $vistas paginas de 6"; mal=1; }
           [ "$mal" -eq 0 ]
 

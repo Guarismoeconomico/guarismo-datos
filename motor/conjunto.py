@@ -37,7 +37,7 @@ from paquete import ESQUEMA, ESQUEMA_INDEC, _canon, _sha_texto  # noqa: E402
 
 ESQUEMA_HOJA = "guarismo.hoja/2"
 ESQUEMA_PAQUETE = "guarismo.paquete/3"        # un paquete de paquetes
-PLANTILLA = "plantilla-conjunto-2027-01-02b"  # cambia con CADA cambio de texto
+PLANTILLA = "plantilla-conjunto-2027-01-02c"  # cambia con CADA cambio de texto
 MAX_BYTES = 64 * 1024 * 1024
 Mal = H.Mal
 
@@ -55,16 +55,14 @@ J1 = {"cruce": "GUARISMO · Cruce de series", "documentos": "GUARISMO · Documen
 J1_SIN_NOV = "GUARISMO · Documentos"
 J2 = {"cruce": "{n} hojas que van juntas, con {m} series.", "documentos": "{n} hojas que van juntas: {m} de documentos{y}."}
 J2_NOV = {0: "", 1: " y una de novedades", 2: " y {k} de novedades"}
-J3 = ("Esta hoja es una carátula: nombra las hojas que van juntas y la huella de cada una. Lo que afirma cada hoja lo "
-      "dice ella misma, y se comprueba por separado.")
+J3 = ("Esta hoja es una carátula: nombra las hojas que van juntas y la huella de cada una. Cada hoja dice lo "
+      "suyo y trae su propia prueba. El archivo de esta carátula las reúne: al cargarlo se comprueban todas.")
 J4 = {"cruce": ("Cada serie va en su hoja, con su unidad y sus fechas. Esta carátula no hace cuentas entre las series, no las "
                 "compara y no afirma que una tenga relación con otra."),
       "documentos": ("Esta carátula no compara los documentos, no afirma que entre ellos haya un cambio de base o de método, ni "
                      "dice si son distintos, en qué o por qué.")}
 COLUMNAS = ["Hoja", "Qué es", "Qué muestra", "Huella de la hoja (SHA-256)"]
 J5 = "El orden de las hojas no indica importancia ni relación entre ellas."
-J6 = ("El paquete de esta carátula lleva adentro el paquete de prueba de cada hoja, entero. Al comprobarla en la ventanilla "
-      "se comprueban todas, una por una.")
 J7 = ("Esta carátula dice qué hojas van juntas. No agrega ningún dato a los de esas hojas, ni afirma que sean todas las que "
       "Guarismo podría armar.")
 NUMEROS = dict(enumerate(("Dos Tres Cuatro Cinco Seis Siete Ocho Nueve Diez Once Doce Trece Catorce Quince Dieciséis Diecisiete "
@@ -116,7 +114,7 @@ def armar(clase, textos):
         pregunta = J2[clase].format(n=_cuantas(n), m=_cuantas(m).lower(), y=J2_NOV[min(k, 2)].format(k=_cuantas(k).lower()))
     titulo = J1_SIN_NOV if clase == "documentos" and not k else J1[clase]
     texto = {"titulo": titulo, "presentacion": H.TXT_PRESENTA, "pregunta": pregunta, "definicion": [J3, J4[clase]],
-             "columnas": COLUMNAS, "filas": filas, "notas": [J5, J6], "comprobar": H.TXT_COMPROBAR, "alcance": J7}
+             "columnas": COLUMNAS, "filas": filas, "notas": [J5], "comprobar": HD.COMPROBAR, "alcance": J7}
     return {"esquema": ESQUEMA_HOJA, "plantilla": PLANTILLA, "tipo": "conjunto", "registro": None, "pedido": {"clase": clase},
             "hojas": [{"tipo": t, "sha256": s} for t, _, s in hojas], "texto": texto}
 

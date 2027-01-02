@@ -27,25 +27,26 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hoja as HS  # noqa: E402
 import hoja_novedades as H  # noqa: E402
+from hoja_documento import COMPROBAR  # noqa: E402
 
 ESQUEMA = "guarismo.hoja/2"
-PLANTILLA = "plantilla-serie-2027-01-02b"     # cambia con CADA cambio de texto
+PLANTILLA = "plantilla-serie-2027-01-02c"     # cambia con CADA cambio de texto
 ARCHIVO = "serie.csv"
 Mal, SinTexto = H.Mal, H.SinTexto
 
 S1 = "GUARISMO · Serie entera"
 S2 = "La serie «{nombre}»: todos los períodos que traía la captura de Guarismo del {cuando}."
-S3 = ("Una captura es una bajada de la serie, con su fecha y hora. No es una afirmación sobre todo lo que "
-      "mostró ese día el sitio de donde se bajó: antes o después de esa hora pudo mostrar otra cosa. Ese día "
+S3 = ("Guarismo baja la serie en un momento y anota la fecha y la hora: eso es una captura. Antes o después, el "
+      "sitio de donde se bajó pudo mostrar otra cosa. Ese día "
       "puede haber otras capturas de la serie: esta hoja muestra solo la que nombra.")
 S4 = "En esa captura, la serie traía {n} períodos, {de} {a}."
 S4_UNO = "En esa captura, la serie traía un solo período: {periodo}."
 S4_HUECO = "Si entre el primero y el último falta alguno, la serie no lo traía en esa captura."
 S4_VACIO_UNO = "Uno de esos períodos figuraba sin valor: en el archivo, su renglón no trae número."
 S4_VACIOS = "De esos períodos, {k} figuraban sin valor: en el archivo, su renglón no trae número."
-S5 = ("Todos los períodos, con el valor que tenía cada uno en esa captura, están en el archivo «serie.csv» que "
-      "acompaña esta hoja. Su huella permite comprobar que es el mismo: si se cambia algo del archivo, la "
-      "huella es otra.")
+S5 = ("Todos los períodos, con el valor que tenía cada uno en esa captura, están en el archivo «serie.csv». "
+      "Se entrega junto con esta hoja. También se puede bajar de la página al comprobarla. La huella es un código de 64 "
+      "letras y números que se calcula a partir del archivo. Si el archivo cambia en algo, el código cambia.")
 COLUMNAS = ["Captura", "Serie", "Unidad", "Períodos", "Primer período", "Último período", "Archivo", "Tamaño",
             "Huella del archivo (SHA-256)"]
 CON_VALOR, SIN_VALOR = "{periodo}: {valor}", "{periodo}: sin valor"
@@ -56,6 +57,7 @@ S6 = ("El archivo tiene un renglón por período y dos columnas, «Período» y 
       "leer otro número. Si se lo guarda desde ahí, puede dejar de ser el mismo archivo.")
 S7 = ("Esta hoja dice qué mostraba la serie en la captura que nombra. No afirma que los valores sean correctos, "
       "ni dice qué mostraba la serie antes o después de esa captura.")
+S8 = "Un sello prueba que lo sellado ya existía cuando se selló. La fecha y la hora de la captura son las que anotó Guarismo."
 ENCABEZADO = ("Período", "Valor")
 
 
@@ -124,9 +126,9 @@ def armar_hoja(r):
         "definicion": [S3], "hecho": hecho, "acompana": S5, "columnas": COLUMNAS,
         "celdas": [cuando, nombre, cap["unidades"] if HS._hay(cap["unidades"]) else SIN_UNIDAD, HS._con_coma(str(n)), punto(0), punto(-1),
                    ARCHIVO, H.N11_BYTES.format(n=HS._con_coma(str(len(crudo)))), hashlib.sha256(crudo).hexdigest()],
-        "notas": [S6.format(clave=clave_de_periodo(leidos[-1][0], frec), periodo=largos[-1]), H.TXT_HORAS],
+        "notas": [S6.format(clave=clave_de_periodo(leidos[-1][0], frec), periodo=largos[-1]), S8, H.TXT_HORAS],
         "origen": (HS._origen_texto_indec if es_indec else HS._origen_texto)(cap),
-        "comprobar": H.TXT_COMPROBAR, "alcance": S7,
+        "comprobar": COMPROBAR, "alcance": S7,
     }
     return {"esquema": ESQUEMA, "plantilla": PLANTILLA, "tipo": "serie", "registro": None,
             "pedido": {"serie": serie, "fecha": cap["fecha"]}, "captura": cap,

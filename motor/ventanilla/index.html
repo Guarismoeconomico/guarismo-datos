@@ -172,6 +172,7 @@
 
   <section id="hoja" class="tarjeta" hidden>
     <h2>Lo que dice la hoja</h2>
+    <p id="huella-vista" class="nota"></p>
     <div id="hoja-siempre">
     <p class="pregunta" id="pregunta"></p>
     <div id="hechos"></div>
@@ -202,9 +203,9 @@
   </section>
 
   <section class="tarjeta">
-    <h2>Comprobar un paquete guardado</h2>
+    <h2>Cargar el archivo con la prueba</h2>
     <div class="soltar" id="soltar">
-      <p>Si tenés el paquete de prueba de una hoja (un archivo <code>.json</code>), se puede soltar acá
+      <p>Es el archivo que se entregó junto con la hoja (termina en <code>.json</code>). Se puede soltar acá
       o <label><a href="#" id="elegir">elegirlo de la compu</a></label>.</p>
       <input type="file" id="archivo" accept=".json,application/json" hidden>
     </div>
@@ -717,6 +718,8 @@ function mostrar(r, paquete) {
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
   const t = textoOk && r.hoja && r.hoja.texto;
   $("hoja").hidden = !t;
+  // Para comparar con el papel. hoja_sha256 ya paso el control "hoja": es la huella de lo que se muestra.
+  $("huella-vista").textContent = t ? `Huella de la hoja: ${paquete.hoja_sha256.match(/.{8}/g).join(" ")}. Tiene que ser igual a la de la hoja impresa.` : "";
   $("hoja-siempre").hidden = Boolean(t && (primera || novedades || documento || serie || conjunto));
   $("hoja-primera").hidden = !(t && (primera || novedades || documento || serie || conjunto));
   $("hoja-primera").replaceChildren();
@@ -877,9 +880,9 @@ async function inicio(sha) {
   try { r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" }); } catch { r = null; }
   if (mio !== turno) return;
   if (r && r.status === 404) {
-    estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
-      "Esto no dice nada de la hoja, ni a favor ni en contra: su paquete de prueba no está publicado en esta ventanilla. " +
-      "El paquete viene con la hoja digital (botón «Guardar el paquete de prueba») y se puede comprobar más abajo. " +
+    estado("INCOMPLETA", "🔎", "Falta cargar el archivo con la prueba",
+      "Es el que se entregó junto con la hoja, y se carga más abajo. Si no lo tenés, hay que pedírselo a quien te dio la hoja. " +
+      "Esto no dice nada de la hoja, ni a favor ni en contra. " +
       "Huella buscada: " + bloques + ".");
     return;
   }
@@ -915,6 +918,23 @@ function noEsPaquete(err) {
   estado("INCOMPLETA", "⚠️", "Ese archivo no es un paquete de Guarismo",
     (err && err.message === GRANDE ? GRANDE : "No se pudo leer como paquete de prueba.") + NO_SE_JUZGO);
 }
+// Testigo: PRUEBAENMANO. Si se entro por el QR, el archivo tiene que ser el de ESA hoja. Si es de otra, no se
+// juzga ninguna: una hoja buena no puede salir en rojo porque se cargo el archivo de la de al lado.
+async function comprobarArchivo(f) {
+  const mio = nuevaBusqueda();
+  try {
+    const p = await leerArchivo(f), qr = huellaDe(location.hash), suya = huellaDe(p.hoja_sha256);
+    if (mio !== turno) return;
+    if (qr && suya && typeof p.hoja === "string" && suya !== qr) {
+      const b = (x) => x.match(/.{8}/g).join(" ");
+      estado("INCOMPLETA", "⚠️", "Ese archivo es la prueba de otra hoja",
+        "No se juzgó ninguna de las dos. Con la hoja del QR va el archivo que se entregó con ella. Para comprobar este archivo por separado, " +
+        "se entra a guarismo.com.ar/verificar sin usar el QR. Huella del QR: " + b(qr) + ". Huella del archivo: " + b(suya) + ".");
+      return;
+    }
+    await comprobar(p, qr, mio);
+  } catch (err) { if (mio === turno) noEsPaquete(err); }
+}
 async function leerArchivo(f) {
   if (f.size > MAX_PAQUETE) throw new Error(GRANDE);
   const p = JSON.parse(await f.text());
@@ -924,10 +944,8 @@ async function leerArchivo(f) {
 }
 $("archivo").addEventListener("change", async () => {
   const f = $("archivo").files[0];
-  if (!f) return;
-  const mio = nuevaBusqueda();
-  try { await comprobar(await leerArchivo(f), null, mio); }
-  catch (err) { if (mio === turno) noEsPaquete(err); }
+  if (f) await comprobarArchivo(f);
+  $("archivo").value = "";      // si no, elegir de nuevo el mismo archivo no hace nada
 });
 zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); });
 zona.addEventListener("dragleave", () => zona.classList.remove("encima"));
@@ -935,10 +953,7 @@ zona.addEventListener("drop", async (e) => {
   e.preventDefault();
   zona.classList.remove("encima");
   const f = e.dataTransfer.files[0];
-  if (!f) return;
-  const mio = nuevaBusqueda();
-  try { await comprobar(await leerArchivo(f), null, mio); }
-  catch (err) { if (mio === turno) noEsPaquete(err); }
+  if (f) await comprobarArchivo(f);
 });
 inicio(huellaDe(location.hash));
 </script>

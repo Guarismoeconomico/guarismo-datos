@@ -10,30 +10,31 @@
 //
 // Los textos de la hoja NO se escriben a mano: los genera un script desde motor/hoja_serie.py.
 
-export const PLANTILLA_SERIE = "plantilla-serie-2027-01-02b";
+export const PLANTILLA_SERIE = "plantilla-serie-2027-01-02c";
 export const ESQUEMA_SERIE = "guarismo.hoja/2";
 
 // Generado desde motor/hoja_serie.py. No tocar a mano.
 const T = {
   S1: "GUARISMO · Serie entera",
   S2: "La serie «{nombre}»: todos los períodos que traía la captura de Guarismo del {cuando}.",
-  S3: "Una captura es una bajada de la serie, con su fecha y hora. No es una afirmación sobre todo lo que mostró ese día el sitio de donde se bajó: antes o después de esa hora pudo mostrar otra cosa. Ese día puede haber otras capturas de la serie: esta hoja muestra solo la que nombra.",
+  S3: "Guarismo baja la serie en un momento y anota la fecha y la hora: eso es una captura. Antes o después, el sitio de donde se bajó pudo mostrar otra cosa. Ese día puede haber otras capturas de la serie: esta hoja muestra solo la que nombra.",
   S4: "En esa captura, la serie traía {n} períodos, {de} {a}.",
   S4_UNO: "En esa captura, la serie traía un solo período: {periodo}.",
   S4_HUECO: "Si entre el primero y el último falta alguno, la serie no lo traía en esa captura.",
   S4_VACIO_UNO: "Uno de esos períodos figuraba sin valor: en el archivo, su renglón no trae número.",
   S4_VACIOS: "De esos períodos, {k} figuraban sin valor: en el archivo, su renglón no trae número.",
-  S5: "Todos los períodos, con el valor que tenía cada uno en esa captura, están en el archivo «serie.csv» que acompaña esta hoja. Su huella permite comprobar que es el mismo: si se cambia algo del archivo, la huella es otra.",
+  S5: "Todos los períodos, con el valor que tenía cada uno en esa captura, están en el archivo «serie.csv». Se entrega junto con esta hoja. También se puede bajar de la página al comprobarla. La huella es un código de 64 letras y números que se calcula a partir del archivo. Si el archivo cambia en algo, el código cambia.",
   COLUMNAS: ["Captura", "Serie", "Unidad", "Períodos", "Primer período", "Último período", "Archivo", "Tamaño", "Huella del archivo (SHA-256)"],
   CON_VALOR: "{periodo}: {valor}",
   SIN_VALOR: "{periodo}: sin valor",
   SIN_UNIDAD: "No declarada",
   S6: "El archivo tiene un renglón por período y dos columnas, «Período» y «Valor». {clave} es {periodo}. Cada número va completo, con coma decimal y sin puntos de miles. Una planilla de cálculo puede cambiar lo que trae el archivo al abrirlo: tomar un período por una fecha, recortar cifras o, si no usa coma decimal, leer otro número. Si se lo guarda desde ahí, puede dejar de ser el mismo archivo.",
   S7: "Esta hoja dice qué mostraba la serie en la captura que nombra. No afirma que los valores sean correctos, ni dice qué mostraba la serie antes o después de esa captura.",
+  S8: "Un sello prueba que lo sellado ya existía cuando se selló. La fecha y la hora de la captura son las que anotó Guarismo.",
   ENCABEZADO: ["Período", "Valor"],
   ARCHIVO: "serie.csv",
   PRESENTA: "Guarismo guarda copias fechadas de datos que publican otros. No produce esos datos.",
-  COMPROBAR: "Cualquiera puede comprobar esta hoja en la ventanilla pública de Guarismo, sin ser cliente y sin crear una cuenta.",
+  COMPROBAR: "Para comprobarla hace falta el archivo con la prueba, que se entrega con esta hoja. Se carga en guarismo.com.ar/verificar; el QR abre esa página. Quien tenga ese archivo puede comprobar la hoja, sin ser cliente y sin crear una cuenta. La huella que muestra la página tiene que ser igual a la de la hoja impresa.",
   CUANDO: "{dia} a las {hora}",
   BYTES: "{n} bytes",
   HORAS: "Las horas son de Argentina (UTC−3).",
@@ -123,7 +124,7 @@ async function rehacer(paquete, leida, cap, serie, indec, P) {
     texto: {
       titulo: T.S1, presentacion: T.PRESENTA, pregunta: poner(T.S2, { nombre, cuando }), definicion: [T.S3], hecho, acompana: T.S5, columnas: T.COLUMNAS,
       celdas: [cuando, nombre, P.hay(cap.unidades) ? cap.unidades : T.SIN_UNIDAD, num(n), punto(0), punto(n - 1), T.ARCHIVO, poner(T.BYTES, { n: num(crudo.length) }), huella],
-      notas: [poner(T.S6, { clave: claveDePeriodo(ultimo[0], frec), periodo: largos[n - 1] }), T.HORAS],
+      notas: [poner(T.S6, { clave: claveDePeriodo(ultimo[0], frec), periodo: largos[n - 1] }), T.S8, T.HORAS],
       origen: indec ? P.origenTextoIndec(cap) : P.origenTexto(cap), comprobar: T.COMPROBAR, alcance: T.S7,
     },
   } };
