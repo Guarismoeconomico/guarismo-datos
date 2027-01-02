@@ -238,6 +238,13 @@
 import { verificarPaquete, VERSION } from "./verificar.mjs";
 // La hoja de novedades (D4) se dibuja con su archivo aparte (23.152-A): aca solo el enganche. Testigo: ENGANCHEPAGINA.
 import { esNovedades, cartelNovedades, mostrarNovedades, tituloGrupoNovedades } from "./novedades-pagina.mjs";
+// La copia de un documento (D5), igual. Testigo: ENGANCHEPAGDOC.
+import { esDocumento, cartelDocumento, mostrarDocumento, tituloGrupoDocumento } from "./documento-pagina.mjs";
+// La serie entera, igual. Testigo: ENGANCHEPAGSERIE.
+import { esSerie, cartelSerie, mostrarSerie, tituloGrupoSerie } from "./serie-pagina.mjs";
+// La caratula de un conjunto, igual. Testigo: ENGANCHEPAGCONJUNTO.
+import { esConjunto, cartelConjunto, mostrarConjunto, tituloGrupoConjunto, botonConjunto, TEXTOS as TXT_CONJUNTO } from "./conjunto-pagina.mjs";
+import { resultadosDe } from "./conjunto.mjs";
 window.ventanillaLista = true;
 
 const $ = (id) => document.getElementById(id);
@@ -292,7 +299,7 @@ function cartelPrimera(r) {
 }
 // Tres hojas comparten el esquema guarismo.hoja/2: la de versiones capturadas y la de novedades se reconocen por su tipo.
 const ES_VERSIONES = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2" && r.hoja.tipo === "versiones_capturadas");
-const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r) && !esNovedades(r);
+const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r) && !esNovedades(r) && !esDocumento(r) && !esSerie(r) && !esConjunto(r);
 // La hoja de versiones capturadas (testigo: PAGINAVERSIONES). Igual que la de primera version:
 // la bajada dice lo que de verdad se comprobo.
 function cartelVersiones(r) {
@@ -701,19 +708,39 @@ function mostrarVersiones(r, t) {
 }
 
 function mostrar(r, paquete) {
-  const versiones = ES_VERSIONES(r), novedades = esNovedades(r);
+  document.getElementById("volver")?.remove();
+  const versiones = ES_VERSIONES(r), documento = esDocumento(r), serie = esSerie(r), conjunto = esConjunto(r), novedades = esNovedades(r);
   const primera = ES_PRIMERA(r) || versiones;   // las dos se dibujan en el mismo lugar y ordenan igual sus controles
-  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : documento ? cartelDocumento(r) : serie ? cartelSerie(r) : conjunto ? cartelConjunto(r, paquete) : versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
   estado(r.veredicto, icono, titulo, bajada);
   const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
   const t = textoOk && r.hoja && r.hoja.texto;
   $("hoja").hidden = !t;
-  $("hoja-siempre").hidden = Boolean(t && (primera || novedades));
-  $("hoja-primera").hidden = !(t && (primera || novedades));
+  $("hoja-siempre").hidden = Boolean(t && (primera || novedades || documento || serie || conjunto));
+  $("hoja-primera").hidden = !(t && (primera || novedades || documento || serie || conjunto));
   $("hoja-primera").replaceChildren();
   if (t && novedades) {
     $("hoja-primera").replaceChildren(...mostrarNovedades(r, t, paquete));
+  } else if (t && documento) {
+    $("hoja-primera").replaceChildren(...mostrarDocumento(r, t, paquete));
+  } else if (t && serie) {
+    $("hoja-primera").replaceChildren(...mostrarSerie(r, t, paquete));
+  } else if (t && conjunto) {
+    // una hoja del conjunto se muestra con lo que ya dio, y con un boton para volver
+    $("hoja-primera").replaceChildren(...mostrarConjunto(r, t, paquete, (i) => {
+      const x = resultadosDe(paquete)[i], volver = document.createElement("p");
+      mostrar(x.r, x.paquete);
+      volver.id = "volver";
+      volver.append(botonConjunto(TXT_CONJUNTO.volver, () => {
+        mostrar(r, paquete);
+        const b = document.querySelectorAll("#hoja-primera section button")[i];      // se vuelve al mismo lugar
+        if (b) { b.focus(); b.scrollIntoView({ block: "center" }); }
+      }));
+      $("hoja").before(volver);
+      volver.querySelector("button").focus();
+      window.scrollTo(0, 0);
+    }));
   } else if (t && versiones) {
     mostrarVersiones(r, t);
   } else if (t && primera) {
@@ -753,6 +780,9 @@ function mostrar(r, paquete) {
   const mayuscula = (s) => (primera && typeof s === "string" && s ? s[0].toUpperCase() + s.slice(1) : s);
   // Sin hoja (la ventanilla corto antes de devolverla) tambien: "cadena", "copias" y "archivo" son rotulos solo de la hoja de novedades.
   const tituloGrupo = (rot) => ((novedades || !r.hoja) && tituloGrupoNovedades(rot)) ? tituloGrupoNovedades(rot)
+    : ((documento || !r.hoja) && tituloGrupoDocumento(rot)) ? tituloGrupoDocumento(rot)
+    : (serie && tituloGrupoSerie(rot)) ? tituloGrupoSerie(rot)
+    : ((conjunto || !r.hoja) && tituloGrupoConjunto(rot)) ? tituloGrupoConjunto(rot)
     : rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
     : /^sello \d/.test(rot) ? `Sello diario del ${fechaLarga(rot.slice(6))} (fecha UTC)`
     : fechas[rot] ? `Captura del ${fechaLarga(fechas[rot])}` : mayuscula(rot);
@@ -788,6 +818,7 @@ function mostrar(r, paquete) {
 // (antes quedaba a la vista debajo de "No encontramos la prueba de esta hoja").
 let turno = 0;
 function nuevaBusqueda() {
+  document.getElementById("volver")?.remove();
   turno += 1;
   soltarDibujo();
   $("hoja").hidden = true;
