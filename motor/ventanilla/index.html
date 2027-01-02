@@ -172,6 +172,7 @@
 
   <section id="hoja" class="tarjeta" hidden>
     <h2>Lo que dice la hoja</h2>
+    <p id="huella-vista" class="nota"></p>
     <div id="hoja-siempre">
     <p class="pregunta" id="pregunta"></p>
     <div id="hechos"></div>
@@ -192,6 +193,15 @@
   </section>
 
   <section class="tarjeta">
+    <h2>Cargar el archivo con la prueba</h2>
+    <div class="soltar" id="soltar">
+      <p>Es el archivo que se entregó junto con la hoja (termina en <code>.json</code>). Se puede soltar acá
+      o <label><a href="#" id="elegir">elegirlo de este equipo</a></label>.</p>
+      <input type="file" id="archivo" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <section class="tarjeta">
     <h2>Buscar una hoja por su huella</h2>
     <form id="buscar" class="buscar">
       <label for="huella">La huella está impresa en la hoja, junto a «Huella de la hoja (sha256)». Se puede escribir con los espacios.</label>
@@ -199,15 +209,6 @@
       <button type="submit">Buscar</button>
     </form>
     <p id="huella-error" class="nota" hidden>Eso no parece una huella: son 64 caracteres, con números del 0 al 9 y letras de la a a la f.</p>
-  </section>
-
-  <section class="tarjeta">
-    <h2>Comprobar un paquete guardado</h2>
-    <div class="soltar" id="soltar">
-      <p>Si tenés el paquete de prueba de una hoja (un archivo <code>.json</code>), se puede soltar acá
-      o <label><a href="#" id="elegir">elegirlo de la compu</a></label>.</p>
-      <input type="file" id="archivo" accept=".json,application/json" hidden>
-    </div>
   </section>
 </main>
 
@@ -238,6 +239,13 @@
 import { verificarPaquete, VERSION } from "./verificar.mjs";
 // La hoja de novedades (D4) se dibuja con su archivo aparte (23.152-A): aca solo el enganche. Testigo: ENGANCHEPAGINA.
 import { esNovedades, cartelNovedades, mostrarNovedades, tituloGrupoNovedades } from "./novedades-pagina.mjs";
+// La copia de un documento (D5), igual. Testigo: ENGANCHEPAGDOC.
+import { esDocumento, cartelDocumento, mostrarDocumento, tituloGrupoDocumento } from "./documento-pagina.mjs";
+// La serie entera, igual. Testigo: ENGANCHEPAGSERIE.
+import { esSerie, cartelSerie, mostrarSerie, tituloGrupoSerie } from "./serie-pagina.mjs";
+// La caratula de un conjunto, igual. Testigo: ENGANCHEPAGCONJUNTO.
+import { esConjunto, cartelConjunto, mostrarConjunto, tituloGrupoConjunto, botonConjunto, TEXTOS as TXT_CONJUNTO } from "./conjunto-pagina.mjs";
+import { resultadosDe } from "./conjunto.mjs";
 window.ventanillaLista = true;
 
 const $ = (id) => document.getElementById(id);
@@ -292,7 +300,7 @@ function cartelPrimera(r) {
 }
 // Tres hojas comparten el esquema guarismo.hoja/2: la de versiones capturadas y la de novedades se reconocen por su tipo.
 const ES_VERSIONES = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2" && r.hoja.tipo === "versiones_capturadas");
-const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r) && !esNovedades(r);
+const ES_PRIMERA = (r) => Boolean(r && r.hoja && r.hoja.esquema === "guarismo.hoja/2") && !ES_VERSIONES(r) && !esNovedades(r) && !esDocumento(r) && !esSerie(r) && !esConjunto(r);
 // La hoja de versiones capturadas (testigo: PAGINAVERSIONES). Igual que la de primera version:
 // la bajada dice lo que de verdad se comprobo.
 function cartelVersiones(r) {
@@ -701,19 +709,41 @@ function mostrarVersiones(r, t) {
 }
 
 function mostrar(r, paquete) {
-  const versiones = ES_VERSIONES(r), novedades = esNovedades(r);
+  document.getElementById("volver")?.remove();
+  const versiones = ES_VERSIONES(r), documento = esDocumento(r), serie = esSerie(r), conjunto = esConjunto(r), novedades = esNovedades(r);
   const primera = ES_PRIMERA(r) || versiones;   // las dos se dibujan en el mismo lugar y ordenan igual sus controles
-  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
+  const [icono, titulo, bajada] = (novedades ? cartelNovedades(r) : documento ? cartelDocumento(r) : serie ? cartelSerie(r) : conjunto ? cartelConjunto(r, paquete) : versiones ? cartelVersiones(r) : primera ? cartelPrimera(r) : cartelParcial(r)) || TITULOS[r.veredicto] || TITULOS.NO_COMPROBADA;
   estado(r.veredicto, icono, titulo, bajada);
   const textoOk = r.controles.some((c) => c.nombre === "texto" && c.estado === "ok")
     && r.controles.some((c) => c.nombre === "hoja" && c.estado === "ok");
   const t = textoOk && r.hoja && r.hoja.texto;
   $("hoja").hidden = !t;
-  $("hoja-siempre").hidden = Boolean(t && (primera || novedades));
-  $("hoja-primera").hidden = !(t && (primera || novedades));
+  // Para comparar con el papel. hoja_sha256 ya paso el control "hoja": es la huella de lo que se muestra.
+  $("huella-vista").textContent = t ? `Huella de la hoja: ${paquete.hoja_sha256.match(/.{8}/g).join(" ")}. Tiene que ser igual a la de la hoja impresa.` : "";
+  $("hoja-siempre").hidden = Boolean(t && (primera || novedades || documento || serie || conjunto));
+  $("hoja-primera").hidden = !(t && (primera || novedades || documento || serie || conjunto));
   $("hoja-primera").replaceChildren();
   if (t && novedades) {
     $("hoja-primera").replaceChildren(...mostrarNovedades(r, t, paquete));
+  } else if (t && documento) {
+    $("hoja-primera").replaceChildren(...mostrarDocumento(r, t, paquete));
+  } else if (t && serie) {
+    $("hoja-primera").replaceChildren(...mostrarSerie(r, t, paquete));
+  } else if (t && conjunto) {
+    // una hoja del conjunto se muestra con lo que ya dio, y con un boton para volver
+    $("hoja-primera").replaceChildren(...mostrarConjunto(r, t, paquete, (i) => {
+      const x = resultadosDe(paquete)[i], volver = document.createElement("p");
+      mostrar(x.r, x.paquete);
+      volver.id = "volver";
+      volver.append(botonConjunto(TXT_CONJUNTO.volver, () => {
+        mostrar(r, paquete);
+        const b = document.querySelectorAll("#hoja-primera section button")[i];      // se vuelve al mismo lugar
+        if (b) { b.focus(); b.scrollIntoView({ block: "center" }); }
+      }));
+      $("hoja").before(volver);
+      volver.querySelector("button").focus();
+      window.scrollTo(0, 0);
+    }));
   } else if (t && versiones) {
     mostrarVersiones(r, t);
   } else if (t && primera) {
@@ -753,6 +783,9 @@ function mostrar(r, paquete) {
   const mayuscula = (s) => (primera && typeof s === "string" && s ? s[0].toUpperCase() + s.slice(1) : s);
   // Sin hoja (la ventanilla corto antes de devolverla) tambien: "cadena", "copias" y "archivo" son rotulos solo de la hoja de novedades.
   const tituloGrupo = (rot) => ((novedades || !r.hoja) && tituloGrupoNovedades(rot)) ? tituloGrupoNovedades(rot)
+    : ((documento || !r.hoja) && tituloGrupoDocumento(rot)) ? tituloGrupoDocumento(rot)
+    : (serie && tituloGrupoSerie(rot)) ? tituloGrupoSerie(rot)
+    : ((conjunto || !r.hoja) && tituloGrupoConjunto(rot)) ? tituloGrupoConjunto(rot)
     : rot === "hoja" ? "La hoja" : rot === "paquete" ? "El paquete"
     : /^sello \d/.test(rot) ? `Sello diario del ${fechaLarga(rot.slice(6))} (fecha UTC)`
     : fechas[rot] ? `Captura del ${fechaLarga(fechas[rot])}` : mayuscula(rot);
@@ -788,6 +821,7 @@ function mostrar(r, paquete) {
 // (antes quedaba a la vista debajo de "No encontramos la prueba de esta hoja").
 let turno = 0;
 function nuevaBusqueda() {
+  document.getElementById("volver")?.remove();
   turno += 1;
   soltarDibujo();
   $("hoja").hidden = true;
@@ -835,7 +869,7 @@ function huellaDe(texto) {
 async function inicio(sha) {
   const mio = nuevaBusqueda();
   if (!sha) {
-    estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede comprobar un paquete guardado, más abajo.");
+    estado("ESPERA", "🔎", "Ventanilla lista", "Se abre sola desde el QR de una hoja. También se puede cargar el archivo con la prueba, más abajo.");
     return;
   }
   // Auditoria 9: "no esta publicado" (404) no es lo mismo que "no se pudo
@@ -846,9 +880,9 @@ async function inicio(sha) {
   try { r = await fetch(`paquetes/${sha}.json`, { cache: "no-store" }); } catch { r = null; }
   if (mio !== turno) return;
   if (r && r.status === 404) {
-    estado("INCOMPLETA", "🔎", "No encontramos la prueba de esta hoja",
-      "Esto no dice nada de la hoja, ni a favor ni en contra: su paquete de prueba no está publicado en esta ventanilla. " +
-      "El paquete viene con la hoja digital (botón «Guardar el paquete de prueba») y se puede comprobar más abajo. " +
+    estado("INCOMPLETA", "🔎", "Falta cargar el archivo con la prueba",
+      "Es el que se entregó junto con la hoja, y se carga más abajo. Si no lo tenés, hay que pedírselo a quien te dio la hoja. " +
+      "Esto no dice nada de la hoja, ni a favor ni en contra. " +
       "Huella buscada: " + bloques + ".");
     return;
   }
@@ -857,7 +891,7 @@ async function inicio(sha) {
   if (!paquete) {
     estado("INCOMPLETA", "🔎", "No se pudo buscar la prueba de esta hoja",
       "La consulta a guarismo.com.ar no respondió bien desde este navegador. Se puede volver a intentar más tarde, " +
-      "o comprobar el paquete de prueba más abajo. Huella buscada: " + bloques + ".");
+      "o cargar más abajo el archivo con la prueba. Huella buscada: " + bloques + ".");
     return;
   }
   await comprobar(paquete, sha, mio);
@@ -878,11 +912,31 @@ $("elegir").addEventListener("click", (e) => { e.preventDefault(); $("archivo").
 const MAX_PAQUETE = 64 * 1024 * 1024;
 // 23.112: un archivo que no se puede leer como paquete. No se juzgo ninguna hoja: va en
 // ambar y con una frase fija (antes, en rojo y con el error del navegador, en ingles).
-const GRANDE = "Es demasiado grande para ser un paquete de prueba.";
-const NO_SE_JUZGO = " La hoja no se juzgó: esto no dice nada de ella, ni a favor ni en contra. El paquete es un archivo .json que viene con la hoja digital.";
+const GRANDE = "Es demasiado grande para ser el archivo con la prueba de una hoja.";
+const NO_SE_JUZGO = " La hoja no se juzgó: esto no dice nada de ella, ni a favor ni en contra. El archivo con la prueba termina en .json y se entrega junto con la hoja.";
 function noEsPaquete(err) {
-  estado("INCOMPLETA", "⚠️", "Ese archivo no es un paquete de Guarismo",
-    (err && err.message === GRANDE ? GRANDE : "No se pudo leer como paquete de prueba.") + NO_SE_JUZGO);
+  estado("INCOMPLETA", "⚠️", "Ese archivo no es la prueba de una hoja de Guarismo",
+    (err && err.message === GRANDE ? GRANDE : "No se pudo leer como el archivo con la prueba de una hoja.") + NO_SE_JUZGO);
+}
+// Testigo: PRUEBAENMANO. Si se entro por el QR, el archivo tiene que ser el de ESA hoja. Si es de otra, no se
+// juzga ninguna: una hoja buena no puede salir en rojo porque se cargo el archivo de la de al lado.
+async function comprobarArchivo(f) {
+  const mio = nuevaBusqueda();
+  try {
+    const p = await leerArchivo(f), qr = huellaDe(location.hash), suya = huellaDe(p.hoja_sha256);
+    if (mio !== turno) return;
+    // El archivo de una caratula trae adentro el de cada hoja: si la del QR es una de ellas, se comprueba esa.
+    const adentro = qr && suya !== qr && Array.isArray(p.paquetes) ? p.paquetes.find((x) => x && huellaDe(x.hoja_sha256) === qr) : null;
+    if (adentro) { await comprobar(adentro, qr, mio); return; }
+    if (qr && suya && typeof p.hoja === "string" && suya !== qr) {
+      const b = (x) => x.match(/.{8}/g).join(" ");
+      estado("INCOMPLETA", "⚠️", "Ese archivo es la prueba de otra hoja",
+        "No se juzgó ninguna de las dos. Con la hoja del QR va el archivo que se entregó con ella. Para comprobar este archivo por separado, " +
+        "se entra a guarismo.com.ar/verificar sin usar el QR. Huella del QR: " + b(qr) + ". Huella del archivo: " + b(suya) + ".");
+      return;
+    }
+    await comprobar(p, qr, mio);
+  } catch (err) { if (mio === turno) noEsPaquete(err); }
 }
 async function leerArchivo(f) {
   if (f.size > MAX_PAQUETE) throw new Error(GRANDE);
@@ -893,10 +947,8 @@ async function leerArchivo(f) {
 }
 $("archivo").addEventListener("change", async () => {
   const f = $("archivo").files[0];
-  if (!f) return;
-  const mio = nuevaBusqueda();
-  try { await comprobar(await leerArchivo(f), null, mio); }
-  catch (err) { if (mio === turno) noEsPaquete(err); }
+  if (f) await comprobarArchivo(f);
+  $("archivo").value = "";      // si no, elegir de nuevo el mismo archivo no hace nada
 });
 zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); });
 zona.addEventListener("dragleave", () => zona.classList.remove("encima"));
@@ -904,10 +956,7 @@ zona.addEventListener("drop", async (e) => {
   e.preventDefault();
   zona.classList.remove("encima");
   const f = e.dataTransfer.files[0];
-  if (!f) return;
-  const mio = nuevaBusqueda();
-  try { await comprobar(await leerArchivo(f), null, mio); }
-  catch (err) { if (mio === turno) noEsPaquete(err); }
+  if (f) await comprobarArchivo(f);
 });
 inicio(huellaDe(location.hash));
 </script>

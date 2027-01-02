@@ -1,0 +1,139 @@
+name: Guarismo motor serie entera (manual, solo lectura)
+
+# Workflow MANUAL de "serie entera a una fecha": la BUSQUEDA (motor/serie.py), la HOJA y su archivo
+# (motor/hoja_serie.py), el PAQUETE de prueba (motor/paquete_serie.py), la VENTANILLA y la PAGINA de esta
+# rama. NO tiene reloj y no lo va a tener. LA HOJA, EL ARCHIVO Y EL PAQUETE NO SE ENTREGAN A NADIE ni se
+# adjuntan: quedan en la carpeta temporal de la corrida (un adjunto de este repo es publico).
+#
+# SOLO LECTURA: lleva solo R2_*, y solo en el paso que lee el almacen. El log es publico.
+# NO CORRERLO entre las 19:15 y las 19:40: la diaria esta escribiendo.
+#
+# QUE MIRAR EN EL LOG
+#   · Paso 1: cuatro series que tienen que dar SERIE: la desestacionalizada el 12-dic (la misma captura de
+#     "Guarismo motor hoja") y el 20-oct (un dia sin cambios, sellado con la genesis o apenas despues), la
+#     mensual de datos.gob el 20-nov y la diaria (tcrm) el 20-nov. En cada una, "la hoja es, byte a byte,
+#     la que arma hoy el motor". Y una que tiene que dar SIN_HOJA (codigo 3): un dia sin captura.
+#   · Paso 2: la ventanilla, sin credenciales, da COMPROBADA en las cuatro (si falta una consulta
+#     afuera o una confirmacion, avisa y no corta: leer el log), y el serie.csv que rehace es,
+#     byte a byte, el del motor.
+#   · Paso 3: la pagina dibuja "Hoja comprobada" y un boton en las cuatro.
+#   · Paso 4: la caratula de dos hojas da COMPROBADA, y cada hoja impresa sale dos veces igual.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hojas-nuevas]
+    paths: [".github/workflows/motor-serie.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  serie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_BUCKET: guarismo-crudo
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: 1. Cuatro series, y un dia sin captura (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          k=0
+          while read -r serie dia; do
+            k=$((k+1)); d="$RUNNER_TEMP/s$k"; mkdir -p "$d"
+            python motor/serie.py --serie="$serie" --fecha="$dia" --salida="$d/r.json"
+            python motor/hoja_serie.py --entrada="$d/r.json" --salida="$d/hoja.json"
+            (cd "$d" && sha256sum -c hoja.json.sha256)
+            python motor/paquete_serie.py --hoja="$d/hoja.json" --salida="$d/paquete.json"
+          done <<'FIN'
+          indec_emae_desest 2026-12-12
+          indec_emae_desest 2026-10-20
+          emae_desest 2026-11-20
+          tcrm 2026-11-20
+          FIN
+          [ "$k" -eq 4 ]
+          rc=0; python motor/serie.py --serie=indec_emae_desest --fecha=2026-08-15 || rc=$?
+          echo "codigo $rc (se espera 3)"; [ "$rc" -eq 3 ]
+
+      - name: 2. La ventanilla comprueba las cuatro, y rehace serie.csv (sin credenciales)
+        if: ${{ !cancelled() }}
+        run: |
+          node --version; mal=0
+          for k in 1 2 3 4; do
+            rc=0; sha="$(cut -d' ' -f1 "$RUNNER_TEMP/s$k/hoja.json.sha256" || true)"; [ "${#sha}" -eq 64 ] || mal=1
+            node motor/ventanilla/cli.mjs "$RUNNER_TEMP/s$k/paquete.json" "$sha" > "$RUNNER_TEMP/v$k.txt" || rc=$?
+            cat "$RUNNER_TEMP/v$k.txt"
+            grep -q 'VEREDICTO: COMPROBADA' "$RUNNER_TEMP/v$k.txt" || echo "::warning::paquete $k: la ventanilla no dio COMPROBADA (leer el log)"
+            if [ "$rc" -ne 0 ] || grep -q '^   ✗' "$RUNNER_TEMP/v$k.txt"; then mal=1; fi
+            csv="$(sha256sum "$RUNNER_TEMP/s$k/serie.csv" | cut -d' ' -f1)"
+            if [ "${#csv}" -eq 64 ] && grep -q "sha256 $csv" "$RUNNER_TEMP/v$k.txt"; then echo "serie.csv $k: el que rehizo la ventanilla es el del motor"; else echo "serie.csv $k: NO coincide"; mal=1; fi
+          done
+          [ "$mal" -eq 0 ]
+
+      - name: 3. La pagina, con los paquetes reales, en Chrome (sin credenciales)
+        if: ${{ !cancelled() }}
+        run: |
+          s="$RUNNER_TEMP/sitio"; mkdir -p "$s/paquetes"; cp motor/ventanilla/index.html motor/ventanilla/*.mjs "$s/"
+          python -m http.server 8123 --bind 127.0.0.1 --directory "$s" > /dev/null 2>&1 &
+          sleep 2; mal=0; vistas=0; buenas=0
+          for k in 1 2 3 4; do
+            sha="$(cut -d' ' -f1 "$RUNNER_TEMP/s$k/hoja.json.sha256")"; cp "$RUNNER_TEMP/s$k/paquete.json" "$s/paquetes/$sha.json"
+            # dos intentos: abre la pagina y espera el veredicto (motor/mirar_pagina.mjs)
+            for i in 1 2; do
+              rc=0; timeout -k 10 120 node motor/mirar_pagina.mjs "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" || rc=$?
+              if [ "$rc" -eq 0 ]; then break; fi
+              echo "pagina $k: sin veredicto en el intento $i"
+            done
+            if [ "$rc" -ne 0 ]; then echo "::error::pagina $k: no se pudo mirar en dos intentos"; continue; fi
+            titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom$k.html" | head -1 | sed 's/^[^>]*>//' || true)"
+            falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            boton=$(grep -o 'Guardar «serie.csv»' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            echo "pagina $k: \"$titulo\" · $falla en falla · $boton boton"
+            vistas=$((vistas+1)); [ "$falla" -eq 0 ] || mal=1
+            # sin una consulta afuera o con el sello por confirmar no hay boton: se avisa. Cualquier otro titulo es falla.
+            case "$titulo" in
+              "Hoja comprobada") buenas=$((buenas+1)); [ "$boton" -eq 1 ] || mal=1 ;;
+              "Comprobación incompleta"|"Comprobada, con el sello de Bitcoin pendiente") ;;
+              *) mal=1 ;;
+            esac
+            [ "$titulo" = "Hoja comprobada" ] || echo "::warning::pagina $k: no dio \"Hoja comprobada\" (leer el log)"
+          done
+          echo "paginas: $buenas de 4 dieron \"Hoja comprobada\""
+          # que falte una consulta afuera no es una falla de la hoja, pero con menos de 3 comprobadas no se probo bastante
+          [ "$buenas" -ge 3 ] || { echo "::error::menos de 3 paginas dieron \"Hoja comprobada\""; mal=1; }
+          [ "$vistas" -eq 4 ] || { echo "::error::se miraron $vistas paginas de 4"; mal=1; }
+          [ "$mal" -eq 0 ]
+
+      - name: 4. La caratula de dos hojas y las paginas para imprimir (sin credenciales)
+        if: ${{ !cancelled() }}
+        run: |
+          mal=0; c="$RUNNER_TEMP/conjunto"; mkdir -p "$c"
+          python motor/conjunto.py --clase=cruce --hojas="$RUNNER_TEMP/s1,$RUNNER_TEMP/s4" --salida="$c"
+          sha="$(cut -d' ' -f1 "$c/hoja.json.sha256")"; rc=0
+          node motor/ventanilla/cli.mjs "$c/paquete.json" "$sha" > "$c/v.txt" || rc=$?
+          cat "$c/v.txt"
+          grep -q 'VEREDICTO: COMPROBADA' "$c/v.txt" || echo "::warning::la caratula no dio COMPROBADA (leer el log)"
+          if [ "$rc" -ne 0 ] || grep -q '^   ✗' "$c/v.txt"; then mal=1; fi
+          # cada pagina sale dos veces: tienen que ser los mismos bytes
+          for d in "$RUNNER_TEMP/s1" "$RUNNER_TEMP/s2" "$RUNNER_TEMP/s3" "$RUNNER_TEMP/s4" "$c"; do
+            python motor/impresa_hojas.py --hoja="$d/hoja.json" --paquete="$d/paquete.json" --salida="$d/impresa.html" || mal=1
+            python motor/impresa_hojas.py --hoja="$d/hoja.json" --paquete="$d/paquete.json" --salida="$d/impresa2.html" > /dev/null || mal=1
+            cmp "$d/impresa.html" "$d/impresa2.html" || mal=1
+          done
+          [ "$mal" -eq 0 ]

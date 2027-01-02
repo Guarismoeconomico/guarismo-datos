@@ -140,12 +140,18 @@
 // (23.9-A, RFC 8259 seccion 6). Nunca adivina: lo que no puede comprobar lo
 // dice ("no se pudo consultar", "pendiente"), y no lo da por bueno.
 
-export const VERSION = "ventanilla-2027-01-01b";
+export const VERSION = "ventanilla-2027-01-02e";
 // La hoja de "novedades entre dos fechas" (D4) va en su archivo aparte (23.152-A):
 // aca solo esta el enganche, en verificarPaquete. Testigo: ENGANCHENOVEDADES.
 import { verificarNovedades, ESQUEMA_NOVEDADES } from "./novedades.mjs";
+// La copia de un documento (D5), igual: archivo aparte y enganche. Testigo: ENGANCHEDOCUMENTO.
+import { verificarDocumento, ESQUEMA_DOCUMENTO } from "./documento.mjs";
+// La serie entera a una fecha, igual. Testigo: ENGANCHESERIE.
+import { verificarSerie, ESQUEMA_SERIE } from "./serie.mjs";
+// La caratula de un conjunto de hojas: su paquete trae otros paquetes. Testigo: ENGANCHECONJUNTO.
+import { verificarConjunto, ESQUEMA_CONJUNTO, PAQUETE_CONJUNTO } from "./conjunto.mjs";
 // paquete/1: series de datos.gob. paquete/2: series del Excel del INDEC.
-const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2"];
+const ESQUEMAS = ["guarismo.paquete/1", "guarismo.paquete/2", "guarismo.paquete/3"];
 export const REPO_RAW = "https://raw.githubusercontent.com/Guarismoeconomico/guarismo-datos/main/";
 // Consulta 23.31-A (13-dic-2026): tres exploradores, confirman dos. Desde la
 // compu de Fredjug mempool.space se tranco 20 a 40 s y despues contesto en
@@ -3269,12 +3275,33 @@ export async function verificarPaquete(paquete, opciones = {}) {
         : "La hoja NO coincide con su huella.",
       `sha256 ${shaHoja}` + (esperado && esperado !== shaHoja ? ` · el QR dice ${esperado}` : ""));
     const leida = JSON.parse(paquete.hoja);
+    // La caratula y su paquete van juntos: ni una sin el otro.
+    const esCaratula = Boolean(leida) && typeof leida === "object" && leida.esquema === ESQUEMA_CONJUNTO && leida.tipo === "conjunto";
+    if (esCaratula !== (paquete.esquema === PAQUETE_CONJUNTO)) throw new Error("el paquete no es del tipo que corresponde a esta hoja");
+    if (esCaratula) {
+      hoja = await verificarConjunto(paquete, leida, okHoja, Boolean(esperado), op, controles, { control, canonPython, dondeDifieren, sha256Hex, verificarPaquete, TIEMPO_MAXIMO_MS });
+      throw Object.assign(new Error("conjunto"), { yaContado: true });
+    }
     // ENGANCHENOVEDADES: si la hoja es de novedades, la comprueba su archivo, con las piezas de este.
     if (leida && typeof leida === "object" && leida.esquema === ESQUEMA_NOVEDADES && leida.tipo === "novedades") {
       hoja = await verificarNovedades(paquete, leida, okHoja, Boolean(esperado), op, controles, {
         control, verificarSello, encadenar, canonPython, conComa, fechaLarga, sha256Hex, base64ABytes, msDeAnclaje, dondeDifieren,
       });
       throw Object.assign(new Error("novedades"), { yaContado: true });
+    }
+    if (leida && typeof leida === "object" && leida.esquema === ESQUEMA_DOCUMENTO && leida.tipo === "documento") {
+      hoja = await verificarDocumento(paquete, leida, okHoja, Boolean(esperado), op, controles, {
+        control, verificarSello, encadenar, canonPython, conComa, fechaLarga, sha256Hex, base64ABytes, msDeAnclaje, dondeDifieren,
+      });
+      throw Object.assign(new Error("documento"), { yaContado: true });
+    }
+    if (leida && typeof leida === "object" && leida.esquema === ESQUEMA_SERIE && leida.tipo === "serie") {
+      hoja = await verificarSerie(paquete, leida, okHoja, Boolean(esperado), op, controles, {
+        control, canonPython, conComa, decimalPlano, fechaLarga, periodoLargo, de, a_, hay, sha256Hex, base64ABytes, gunzip, dondeDifieren,
+        tramoPuntos, puntosCompactos, puntosComoTexto, puntosDePlanilla, SERIES_INDEC, capturaEsperada, origenTexto, origenTextoIndec,
+        verificarCaptura, verificarConDosPruebas, dichoIndec,
+      });
+      throw Object.assign(new Error("serie"), { yaContado: true });
     }
     // Dos hojas comparten el esquema guarismo.hoja/2: se distinguen por la plantilla.
     const versiones = Boolean(leida) && leida.esquema === HOJA_PRIMERA && leida.plantilla === PLANTILLA_VERSIONES;
