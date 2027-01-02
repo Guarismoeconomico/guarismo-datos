@@ -94,9 +94,14 @@ jobs:
           sleep 2; mal=0; vistas=0
           for k in 1 2 3 4; do
             sha="$(cut -d' ' -f1 "$RUNNER_TEMP/s$k/hoja.json.sha256")"; cp "$RUNNER_TEMP/s$k/paquete.json" "$s/paquetes/$sha.json"
-            rc=0; timeout -k 10 120 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 --user-data-dir="$RUNNER_TEMP/c$k" \
-              --virtual-time-budget=240000 --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" 2> /dev/null || rc=$?
-            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::warning::pagina $k: Chrome no termino a tiempo, no se pudo mirar"; continue; fi
+            # a veces Chrome se cuelga (3 de 6 el 2-ene-2027): hasta cuatro intentos, cada uno con perfil limpio
+            for i in 1 2 3 4; do
+              rc=0; timeout -k 10 60 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 --user-data-dir="$RUNNER_TEMP/c$k-$i" \
+                --virtual-time-budget=240000 --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" 2> /dev/null || rc=$?
+              if [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ]; then break; fi
+              echo "pagina $k: Chrome se colgo en el intento $i"
+            done
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::pagina $k: Chrome se colgo cuatro veces, no se pudo mirar"; continue; fi
             titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom$k.html" | head -1 | sed 's/^[^>]*>//' || true)"
             falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom$k.html" | wc -l)
             boton=$(grep -o 'Guardar «serie.csv»' "$RUNNER_TEMP/dom$k.html" | wc -l)
@@ -110,7 +115,7 @@ jobs:
             esac
             [ "$titulo" = "Hoja comprobada" ] || echo "::warning::pagina $k: no dio \"Hoja comprobada\" (leer el log)"
           done
-          [ "$vistas" -ge 1 ] || { echo "::error::no se pudo mirar ninguna pagina"; mal=1; }
+          [ "$vistas" -eq 4 ] || { echo "::error::se miraron $vistas paginas de 4"; mal=1; }
           [ "$mal" -eq 0 ]
 
       - name: 4. La caratula de dos hojas y las paginas para imprimir (sin credenciales)
