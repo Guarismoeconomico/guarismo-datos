@@ -1,0 +1,317 @@
+name: Guarismo motor novedades (manual, solo lectura)
+
+# Workflow MANUAL de "novedades entre dos fechas" (D4, consultas 23.135-B a
+# 23.141, 23.146-B, 23.148-A y 23.152-A): la BUSQUEDA (motor/novedades.py), la
+# HOJA (motor/hoja_novedades.py), el PAQUETE de prueba
+# (motor/paquete_novedades.py) y la VENTANILLA (motor/ventanilla/novedades.mjs,
+# por motor/ventanilla/cli.mjs). NO tiene reloj y no lo va a tener.
+#
+# QUE HACE
+#   La busqueda arma, con la cadena de anclajes y los registros de descarga, la
+#   lista de copias de archivos y de paginas que Guarismo guardo y tiene
+#   selladas entre dos dias. No abre ninguna copia. La hoja toma esa lista y
+#   arma la hoja canonica con los textos aprobados; con mas de 150 renglones
+#   los escribe en novedades.csv. El paquete vuelve a correr la busqueda,
+#   exige que la hoja salga byte a byte igual, y junta con que comprobarla sin
+#   entrar a la boveda: la cadena de anclajes entera, los sellos con su .ots
+#   y los registros de descarga de los renglones. La ventanilla (paso 7) toma
+#   cada paquete SOLO, sin credenciales del almacen, rehace la hoja entera y
+#   la compara byte a byte, y consulta afuera como un navegador: el sello
+#   publicado en este repo y tres exploradores de Bitcoin. El paso 9
+#   dibuja cada hoja en la pagina de esta rama, con Chrome. La pagina publicada
+#   todavia no conoce esta plantilla: LA HOJA Y EL PAQUETE NO SE ENTREGAN A
+#   NADIE (quedan en la carpeta temporal y no se suben como adjunto).
+#
+# El disparo por "push" es SOLO para la rama de prueba union-d3-d4 (testigo
+# UNIONENSAYO; antes, novedades): un workflow
+# nuevo no se puede correr a mano hasta que esta en main. En main no corre
+# solo.
+#
+# SOLO LECTURA
+#   Lleva solo las credenciales R2_* (las mismas con las que la diaria ya
+#   lista la boveda). NO lleva SUPABASE_*. Usa dos llamadas, listar y leer:
+#   lee los anclajes y los registros de descarga del tramo.
+#
+# EL LOG ES PUBLICO
+#   El script imprime cuentas, nombres de copias, huellas, tamanos, dias de
+#   sello y la direccion de la fuente de cada renglon que muestra, todo
+#   recortado y sin caracteres raros. No imprime el texto de ningun error
+#   anotado en un registro ni el mensaje de ninguna excepcion. Antes de
+#   correrlo se enmascara tambien el sitio del almacen.
+#
+# CUANDO NO CORRERLO
+#   Entre las 19:15 y las 19:40 (hora argentina): la diaria esta escribiendo.
+#
+# QUE MIRAR EN EL LOG
+#   · "pagina del paso N": "Hoja comprobada", 0 en falla, y tantos en ok como
+#     dio la ventanilla.
+#   · "cadena sellada: N anclajes": la cadena se recalculo contra los sellos.
+#   · Paso 1: LISTA, con sus renglones. Con los valores por defecto (19 al 21
+#     de diciembre de 2026) son los 2 renglones del papel de textos.
+#   · Paso 2 (tramo largo): LISTA, y la cuenta de copias. Si alguna
+#     direccion pedida trae espacios, lo cuenta en un renglon aparte.
+#     "La descarga termino en otra direccion" cuenta solo las que
+#     cambiaron de verdad (23.146-B); las que son la misma direccion
+#     escrita con codigos (%20) van en otra cuenta.
+#   · Pasos 3 y 4: tienen que dar SIN_TRAMO (codigo 3); si dan otra cosa, el
+#     paso queda en rojo. Los pasos 2 a 6 corren aunque uno anterior falle.
+#   · La hoja, en los pasos 1, 2 y 5: "forma: lista" o "forma: archivo", los
+#     renglones de muestra con sus textos, y el sha256 de la hoja. En el paso
+#     2 (290 copias) tiene que salir novedades.csv con 290 renglones.
+#   · El paquete, en los pasos 1, 2, 5 y 6: "la hoja es, byte a byte, la que
+#     arma hoy el motor", cuantos registros de descarga viajan, cuantos
+#     anclajes (la cadena entera hasta el sello del cierre), cuantos sellos y
+#     cuanto pesa. En el paso 2 viaja tambien novedades.csv; en el 6 no viaja
+#     ningun registro. "✗ no sale paquete": algo no cierra entre la hoja y la
+#     boveda, y el paso queda en rojo.
+#   · Paso 5 (1 al 15 de diciembre): una hoja con renglones de las dos
+#     carpetas, con paginas y con "Sin dato".
+#   · Paso 6 (19 y 20 de diciembre, sin copias): la busqueda da LISTA con 0 y
+#     la hoja sale con "forma: ninguna" (23.149-A): la hoja corta, que dice
+#     que no hay ninguna copia y no lleva columnas, sellos ni alcance.
+#   · Paso 7 (la ventanilla, testigo VENTANILLAENSAYO): por cada paquete, los
+#     renglones de la ventanilla. Tienen que estar en ✓ la huella de la hoja,
+#     las listas diarias, el texto de la hoja ("es el que Guarismo arma con
+#     estos datos") y las copias; con copias, tambien los registros; en el
+#     paso 2, el archivo novedades.csv. Despues, dos renglones por sello: "es
+#     el mismo que esta publicado" y el bloque de Bitcoin. VEREDICTO:
+#     COMPROBADA si todo cerro. PENDIENTE: a un sello le falta su
+#     confirmacion en Bitcoin. INCOMPLETA: no se pudo consultar afuera (el
+#     paquete del paso 2 trae 50 sellos: son muchas consultas seguidas, y un
+#     explorador puede cortar). Ninguna de las dos es una falla, pero hay que
+#     leer cual fue. Un solo ✗ deja el paso en rojo.
+#   · Paso 8: la misma ventanilla con otra huella (la de un QR que no es el
+#     de la hoja) tiene que dar NO_COMPROBADA, codigo 1.
+#   · Los pasos 1 a 6 terminan con "SOLO LECTURA: no se escribio nada".
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Primer dia del tramo (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-19"
+      hasta:
+        description: "Ultimo dia del tramo (AAAA-MM-DD, hora argentina)"
+        required: true
+        default: "2026-12-21"
+  push:
+    branches: [union-d3-d4]
+    paths: [".github/workflows/motor-novedades.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  novedades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_BUCKET: guarismo-crudo
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # nadie escribe en el repo: el token no queda en .git
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Dependencias fijadas por huella: las mismas de motor-hoja. Si un paquete
+      # no coincide con su huella, pip frena y la corrida queda en rojo: no se
+      # toca la huella para que pase.
+      - name: Dependencias fijadas por huella (motor/requirements.txt)
+        run: "pip install --require-hashes --only-binary=:all: -r motor/requirements.txt"
+
+      - name: 1. La lista del tramo pedido (solo lectura)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          DESDE: ${{ inputs.desde || '2026-12-19' }}
+          HASTA: ${{ inputs.hasta || '2026-12-21' }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde="$DESDE" --hasta="$HASTA" --salida="$RUNNER_TEMP/n1.json"
+          mkdir -p "$RUNNER_TEMP/h1"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n1.json" --salida="$RUNNER_TEMP/h1/hoja.json"
+          (cd "$RUNNER_TEMP/h1" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h1/hoja.json" --salida="$RUNNER_TEMP/h1/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h1/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h1/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h1/paquete.json")" -eq 0 ]
+
+      - name: 2. Ensayo, un tramo largo (14-oct al 30-dic de 2026; solo lectura)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-10-14 --hasta=2026-12-30 --salida="$RUNNER_TEMP/n2.json"
+          mkdir -p "$RUNNER_TEMP/h2"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n2.json" --salida="$RUNNER_TEMP/h2/hoja.json"
+          (cd "$RUNNER_TEMP/h2" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h2/hoja.json" --salida="$RUNNER_TEMP/h2/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/paquete.json"
+          grep -q "\"nombre\":\"novedades.csv\",\"sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/novedades.csv" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/paquete.json"
+          n=$(( $(grep -c $'\r$' "$RUNNER_TEMP/h2/novedades.csv") - 1 ))
+          echo "renglones de novedades.csv, sin el encabezado: $n (se esperan 290)"
+          [ "$n" -eq 290 ]
+          # la huella del archivo tiene que ser la que anota la hoja
+          grep -q "\"sha256\":\"$(sha256sum < "$RUNNER_TEMP/h2/novedades.csv" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h2/hoja.json"
+          echo "la huella de novedades.csv es la que anota la hoja"
+
+      - name: 3. Ensayo, un tramo que empieza antes del 14-oct (tiene que dar SIN_TRAMO)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          rc=0; python motor/novedades.py --desde=2026-10-13 --hasta=2026-10-20 --salida="$RUNNER_TEMP/n3.json" || rc=$?
+          echo "codigo de salida: $rc (se espera 3, con SIN_TRAMO)"
+          [ "$rc" -eq 3 ] && grep -q '"resultado":"SIN_TRAMO"' "$RUNNER_TEMP/n3.json"
+
+      - name: 4. Ensayo, un tramo que termina hoy (todavia sin cerrar; tiene que dar SIN_TRAMO)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          hoy="$(TZ=America/Argentina/Buenos_Aires date +%F)"
+          rc=0; python motor/novedades.py --desde=2026-12-01 --hasta="$hoy" --salida="$RUNNER_TEMP/n4.json" || rc=$?
+          echo "codigo de salida: $rc (se espera 3, con SIN_TRAMO)"
+          [ "$rc" -eq 3 ] && grep -q '"resultado":"SIN_TRAMO"' "$RUNNER_TEMP/n4.json"
+
+      - name: 5. Ensayo de la hoja, un tramo mediano (1 al 15-dic de 2026; solo lectura)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-12-01 --hasta=2026-12-15 --salida="$RUNNER_TEMP/n5.json"
+          mkdir -p "$RUNNER_TEMP/h5"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n5.json" --salida="$RUNNER_TEMP/h5/hoja.json"
+          (cd "$RUNNER_TEMP/h5" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h5/hoja.json" --salida="$RUNNER_TEMP/h5/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h5/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h5/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h5/paquete.json")" -eq 0 ]
+          [ ! -e "$RUNNER_TEMP/h5/novedades.csv" ]
+
+      - name: 6. Ensayo de la hoja, un tramo sin copias (19 y 20-dic; la hoja corta, 23.149-A)
+        if: ${{ !cancelled() }}
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          h="${R2_ENDPOINT#*://}"; h="${h%%/*}"
+          if [ -n "$h" ]; then echo "::add-mask::$h"; echo "::add-mask::${h%%.*}"; fi
+          python motor/novedades.py --desde=2026-12-19 --hasta=2026-12-20 --salida="$RUNNER_TEMP/n6.json"
+          grep -q '"n":0,' "$RUNNER_TEMP/n6.json"      # la busqueda tiene que dar LISTA con 0 copias
+          mkdir -p "$RUNNER_TEMP/h6"
+          python motor/hoja_novedades.py --entrada="$RUNNER_TEMP/n6.json" --salida="$RUNNER_TEMP/h6/hoja.json"
+          (cd "$RUNNER_TEMP/h6" && sha256sum -c hoja.json.sha256)
+          python motor/paquete_novedades.py --hoja="$RUNNER_TEMP/h6/hoja.json" --salida="$RUNNER_TEMP/h6/paquete.json"
+          grep -q "\"hoja_sha256\":\"$(sha256sum < "$RUNNER_TEMP/h6/hoja.json" | cut -d' ' -f1)\"" "$RUNNER_TEMP/h6/paquete.json"
+          [ "$(grep -c '"dataset":{' "$RUNNER_TEMP/h6/paquete.json")" -eq 0 ]
+          grep -q '"forma":"ninguna"' "$RUNNER_TEMP/h6/hoja.json"
+          grep -q '"copias":0,' "$RUNNER_TEMP/h6/hoja.json"
+          grep -q '"alcance":null' "$RUNNER_TEMP/h6/hoja.json"
+          [ ! -e "$RUNNER_TEMP/h6/novedades.csv" ]
+          echo "la hoja del tramo sin copias salio con forma ninguna y sin archivo"
+
+      # La ventanilla NO lleva ninguna credencial: trabaja con el paquete solo,
+      # como el navegador de quien recibe la hoja. Sale a la red a leer el sello
+      # publicado (este repo, rama main) y los exploradores de Bitcoin.
+      - name: 7. La ventanilla comprueba los cuatro paquetes (sin credenciales; VENTANILLAENSAYO)
+        if: ${{ !cancelled() }}
+        run: |
+          mal=0
+          for k in 1 6 5 2; do
+            echo "::group::La ventanilla con el paquete del paso $k"
+            rc=0
+            # la huella va como la del QR: si no esta, el paso queda en rojo (sin ella la ventanilla no la compara)
+            sha="$(cut -d' ' -f1 "$RUNNER_TEMP/h$k/hoja.json.sha256" || true)"
+            [ "${#sha}" -eq 64 ] || mal=1
+            node motor/ventanilla/cli.mjs "$RUNNER_TEMP/h$k/paquete.json" "$sha" > "$RUNNER_TEMP/v$k.txt" || rc=$?
+            cat "$RUNNER_TEMP/v$k.txt"
+            echo "::endgroup::"
+            ok=$(grep -c '^   ✓' "$RUNNER_TEMP/v$k.txt" || true)
+            no=$(grep -c '^   ✗' "$RUNNER_TEMP/v$k.txt" || true)
+            otros=$(grep -c -e '^   ? ' -e '^   … ' -e '^   ~ ' "$RUNNER_TEMP/v$k.txt" || true)
+            echo "paquete del paso $k: codigo $rc · $ok en ✓ · $no en ✗ · $otros sin consultar o pendientes · $(grep 'VEREDICTO' "$RUNNER_TEMP/v$k.txt" || echo 'sin veredicto')"
+            # PENDIENTE e INCOMPLETA no son falla, pero que se vean sin abrir el log
+            grep -q 'VEREDICTO: COMPROBADA' "$RUNNER_TEMP/v$k.txt" || echo "::warning::paquete del paso $k: la ventanilla no dio COMPROBADA (leer el log)"
+            if [ "$rc" -ne 0 ] || [ "$no" -ne 0 ]; then mal=1; fi
+            # lo propio de la hoja tiene que estar en ✓ aunque afuera no conteste nadie:
+            # la huella y el texto (dos renglones [hoja]), las listas diarias y las copias
+            [ "$(grep -c '^   ✓ \[hoja\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq 2 ] || mal=1
+            grep -q '^   ✓ \[hoja\] La hoja es la que indica el código QR' "$RUNNER_TEMP/v$k.txt" || mal=1
+            [ "$(grep -c '^   ✓ \[cadena\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq 1 ] || mal=1
+            # sin copias no hay renglon de registros: el paso 6, o el 1 si el tramo pedido a mano no tiene copias
+            if [ "$k" -eq 6 ] || { [ "$k" -eq 1 ] && grep -q '^   ✓ \[copias\] La hoja no cuenta ninguna copia' "$RUNNER_TEMP/v$k.txt"; }; then quiero=1; else quiero=2; fi
+            [ "$(grep -c '^   ✓ \[copias\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq "$quiero" ] || mal=1
+            if [ "$k" -eq 2 ]; then quiero=1; else quiero=0; fi     # novedades.csv viaja solo en el paso 2
+            [ "$(grep -c '^   ✓ \[archivo\] ' "$RUNNER_TEMP/v$k.txt" || true)" -eq "$quiero" ] || mal=1
+          done
+          [ "$mal" -eq 0 ]
+
+      - name: 8. La ventanilla con otra huella tiene que dar NO_COMPROBADA
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          node motor/ventanilla/cli.mjs "$RUNNER_TEMP/h6/paquete.json" 0000000000000000000000000000000000000000000000000000000000000000 > "$RUNNER_TEMP/v8.txt" || rc=$?
+          grep 'VEREDICTO\|^   ✗' "$RUNNER_TEMP/v8.txt" || true
+          echo "codigo de salida: $rc (se espera 1, con NO_COMPROBADA y una sola falla: la huella)"
+          [ "$rc" -eq 1 ] && grep -q 'VEREDICTO: NO_COMPROBADA' "$RUNNER_TEMP/v8.txt"
+          [ "$(grep -c '^   ✗' "$RUNNER_TEMP/v8.txt" || true)" -eq 1 ]
+          grep -q '^   ✗ \[hoja\] La hoja NO coincide con su huella' "$RUNNER_TEMP/v8.txt"
+
+      # La pagina de verificacion DE ESTA RAMA, dibujada con el paquete real en el
+      # Chrome del runner, servida en la propia maquina y sin credenciales (testigo
+      # PAGINAENSAYO). Del dibujo se imprimen solo el titulo del cartel y cuentas.
+      - name: 9. La pagina, con los paquetes reales, en Chrome (sin credenciales)
+        if: ${{ !cancelled() }}
+        run: |
+          s="$RUNNER_TEMP/sitio"; mkdir -p "$s/paquetes"
+          cp motor/ventanilla/index.html motor/ventanilla/*.mjs "$s/"
+          python -m http.server 8123 --bind 127.0.0.1 --directory "$s" > /dev/null 2>&1 &
+          sleep 2; mal=0
+          for k in 1 6 5 2; do
+            sha="$(cut -d' ' -f1 "$RUNNER_TEMP/h$k/hoja.json.sha256")"
+            cp "$RUNNER_TEMP/h$k/paquete.json" "$s/paquetes/$sha.json"
+            rc=0; timeout -k 10 120 google-chrome --headless=new --no-sandbox --disable-gpu --window-size=1280,900 \
+              --user-data-dir="$RUNNER_TEMP/chrome$k" --virtual-time-budget=240000 \
+              --dump-dom "http://127.0.0.1:8123/index.html#$sha" > "$RUNNER_TEMP/dom$k.html" 2> /dev/null || rc=$?
+            # un explorador que acepta y no contesta frena el reloj de la pagina: no se pudo mirar, no es una falla
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::warning::pagina del paso $k: Chrome no termino a tiempo, no se pudo mirar"; continue; fi
+            titulo="$(grep -o 'id="titulo"[^>]*>[^<]*' "$RUNNER_TEMP/dom$k.html" | head -1 | sed 's/^[^>]*>//' || true)"
+            bien=$(grep -o 'class="marca-ok"' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            falla=$(grep -o 'class="marca-falla"' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            fichas=$(grep -oE 'Copia [0-9.]+ de [0-9.]+' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            boton=$(grep -o 'Guardar «novedades.csv»' "$RUNNER_TEMP/dom$k.html" | wc -l)
+            ok=$(grep -c '^   ✓' "$RUNNER_TEMP/v$k.txt" || true)
+            echo "pagina del paso $k: \"$titulo\" · $bien en ok (la ventanilla dio $ok) · $falla en falla · $fichas fichas · $boton boton"
+            [ "$falla" -eq 0 ] || mal=1
+            [ "$bien" -ge 1 ] || mal=1    # la hoja sin copias no tiene fichas: sin esto, una pagina rota daria verde
+            case $k in 1) q=2; b=0;; 6) q=0; b=0;; 5) q=64; b=0;; 2) q=0; b=1;; esac
+            # con otro tramo pedido a mano, las fichas del paso 1 son otras
+            if [ "$k" -ne 1 ] || [ "${{ github.event_name }}" = "push" ]; then [ "$fichas" -eq "$q" ] || mal=1; fi
+            [ "$boton" -eq "$b" ] || mal=1
+            # un explorador que corta no es una falla de la pagina: se avisa y se lee
+            if [ "$titulo" != "Hoja comprobada" ] || [ "$bien" -ne "$ok" ]; then
+              echo "::warning::pagina del paso $k: no dio lo mismo que la ventanilla (leer el log)"; fi
+          done
+          [ "$mal" -eq 0 ]
